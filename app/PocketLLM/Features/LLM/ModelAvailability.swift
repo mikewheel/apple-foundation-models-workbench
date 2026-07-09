@@ -43,3 +43,36 @@ enum ModelAvailability: Equatable {
         }
     }
 }
+
+/// Which optional capabilities the on-device model advertises on *this* device.
+///
+/// Requesting a capability the model lacks — e.g. passing a `reasoningLevel`, or
+/// tools, to a model without `.reasoning` / `.toolCalling` — raises
+/// `LanguageModelError.unsupportedCapability`. The engine reads these to only
+/// request what the model can actually do, and Settings shows them so you can
+/// see what's supported.
+struct ModelCapabilities: Equatable {
+    var reasoning: Bool
+    var toolCalling: Bool
+    var guidedGeneration: Bool
+    var vision: Bool
+
+    static func current() -> ModelCapabilities {
+        let caps = SystemLanguageModel.default.capabilities
+        return ModelCapabilities(
+            reasoning: caps.contains(.reasoning),
+            toolCalling: caps.contains(.toolCalling),
+            guidedGeneration: caps.contains(.guidedGeneration),
+            vision: caps.contains(.vision))
+    }
+
+    /// Human-readable list of supported capabilities, for display.
+    var supportedNames: [String] {
+        var names: [String] = []
+        if toolCalling { names.append("Tool calling") }
+        if reasoning { names.append("Reasoning") }
+        if guidedGeneration { names.append("Guided generation") }
+        if vision { names.append("Vision") }
+        return names
+    }
+}

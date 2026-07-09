@@ -73,6 +73,20 @@ struct SettingsView: View {
         if availability.isAvailable {
             Label("Available", systemImage: "checkmark.seal.fill")
                 .foregroundStyle(.green)
+            let caps = ModelCapabilities.current()
+            let supported = caps.supportedNames
+            HStack {
+                Text("Supports").foregroundStyle(.secondary)
+                Spacer()
+                Text(supported.isEmpty ? "basic chat only" : supported.joined(separator: ", "))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+            .font(.caption)
+            if !caps.reasoning {
+                Text("This model doesn't support reasoning levels — the reasoning-effort picker has no effect on it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         } else {
             Label {
                 Text(availability.reason ?? "Unavailable")

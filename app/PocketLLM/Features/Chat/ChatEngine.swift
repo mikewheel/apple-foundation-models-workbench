@@ -51,13 +51,19 @@ final class ChatEngine {
         var warnings: [String] = []
         var tools: [any Tool] = []
         if !serverRefs.isEmpty {
-            let result = await MCPToolProvider.makeTools(for: serverRefs, client: mcpClient)
-            tools = result.tools
-            for item in result.errors {
-                warnings.append("\(item.server.name): \(item.error.localizedDescription)")
-            }
-            if !result.droppedToolNames.isEmpty {
-                warnings.append("Skipped \(result.droppedToolNames.count) tool(s) with unsupported input schemas.")
+            // Only offer tools if the on-device model supports tool calling —
+            // otherwise the framework raises `unsupportedCapability(.toolCalling)`.
+            if SystemLanguageModel.default.capabilities.contains(.toolCalling) {
+                let result = await MCPToolProvider.makeTools(for: serverRefs, client: mcpClient)
+                tools = result.tools
+                for item in result.errors {
+                    warnings.append("\(item.server.name): \(item.error.localizedDescription)")
+                }
+                if !result.droppedToolNames.isEmpty {
+                    warnings.append("Skipped \(result.droppedToolNames.count) tool(s) with unsupported input schemas.")
+                }
+            } else {
+                warnings.append("This device's on-device model doesn't support tool calling, so MCP tools are unavailable here.")
             }
         }
         toolWarnings = warnings
@@ -80,10 +86,25 @@ final class ChatEngine {
     func streamResponse(to prompt: String,
                         reasoning: ReasoningEffort) throws -> LanguageModelSession.ResponseStream<String> {
         guard let session else { throw ChatEngineError.notPrepared }
+        // Only request a reasoning level if the model supports reasoning;
+        // otherwise the framework raises `unsupportedCapability(.reasoning)`.
+        // (The small on-device model typically lacks reasoning modes — those are
+        // a larger-/cloud-model feature.)
+        let contextOptions: ContextOptions
+        if SystemLanguageModel.default.capabilities.contains(.reasoning) {
+            contextOptions = ContextOptions(reasoningLevel: reasoning.sdkLevel)
+        } else {
+            contextOptions = ContextOptions()
+        }
         return session.streamResponse(
             to: prompt,
             options: GenerationOptions(),
-            contextOptions: ContextOptions(reasoningLevel: reasoning.sdkLevel))
+            contextOptions: contextOptions)
+    }
+
+    /// Whether the on-device model on this device supports reasoning levels.
+    var reasoningSupported: Bool {
+        SystemLanguageModel.default.capabilities.contains(.reasoning)
     }
 
     // MARK: - Transcript rebuild

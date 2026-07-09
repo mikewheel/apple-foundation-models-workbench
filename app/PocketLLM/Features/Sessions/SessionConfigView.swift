@@ -20,8 +20,13 @@ struct SessionConfigView: View {
                     ForEach(ReasoningEffort.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Text(session.reasoningEffort.detail)
-                    .font(.caption).foregroundStyle(.secondary)
+                if ModelCapabilities.current().reasoning {
+                    Text(session.reasoningEffort.detail)
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("This device's on-device model doesn't support reasoning levels, so this setting has no effect here.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             Section {

@@ -166,6 +166,9 @@ final class ChatViewModel {
     }
 
     private func friendlyMessage(for error: Error) -> String {
+        // Full detail (including FoundationModels error case + debug description)
+        // goes to the Xcode console so failures are diagnosable.
+        print("[PocketLLM] generation failed: \(String(reflecting: error))")
         let base = error.localizedDescription
         return base.isEmpty ? "The model couldn't complete that request." : base
     }
