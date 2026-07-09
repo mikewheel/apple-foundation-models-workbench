@@ -31,6 +31,20 @@ Foundation Models `Tool` protocol.
 
 ## Build & run
 
+With [`just`](https://github.com/casey/just) (recipes default the toolchain to
+the Xcode 27 beta):
+
+```bash
+just flash   # build + install + launch on a connected iPhone (Release)
+just sim     # build + install + launch in the iOS 27 simulator (Debug)
+just test    # run the unit tests in the iOS 27 simulator
+```
+
+`just flash` needs Developer Mode + a trusted USB connection, and real on-device
+generation needs Apple Intelligence (A17 Pro / M-series); set
+`POCKETLLM_DEVICE=<udid>` if device auto-detection misfires. The raw commands
+behind these recipes:
+
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer
 
