@@ -1,0 +1,13 @@
+.DS_Store
+
+# Xcode — build products & user state
+build/
+DerivedData/
+**/xcuserdata/
+**/*.xcworkspace/xcuserdata/
+**/*.xcodeproj/xcuserdata/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
