@@ -41,18 +41,10 @@ lab-sim DEVICE="iPhone 17 Pro" CONFIG="Debug":
     xcrun simctl launch "{{DEVICE}}" dev.mbw.ReasoningLab
 
 # Build + install + launch ReasoningLab on a connected iPhone (Release).
+# Delegates to tools/flash.sh (same detection/signing path as `just flash`);
+# set POCKETLLM_DEVICE=<udid> if auto-detection misfires.
 lab-flash CONFIG="Release":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-beta.app/Contents/Developer}"
-    DEVICE_ID="${POCKETLLM_DEVICE:-$(xcrun devicectl list devices --hide-headers 2>/dev/null | awk '/connected/ {print $NF; exit}')}"
-    if [ -z "$DEVICE_ID" ]; then echo "No connected device found (plug in + trust, or set POCKETLLM_DEVICE=<udid>)." >&2; exit 1; fi
-    xcodebuild build -project ReasoningLab/ReasoningLab.xcodeproj -scheme ReasoningLab \
-      -configuration {{CONFIG}} -destination "id=$DEVICE_ID" \
-      -derivedDataPath ReasoningLab/build -allowProvisioningUpdates -quiet
-    APP=ReasoningLab/build/Build/Products/{{CONFIG}}-iphoneos/ReasoningLab.app
-    xcrun devicectl device install app --device "$DEVICE_ID" "$APP"
-    xcrun devicectl device process launch --device "$DEVICE_ID" dev.mbw.ReasoningLab
+    FLASH_SCHEME=ReasoningLab FLASH_PROJ=ReasoningLab/ReasoningLab.xcodeproj FLASH_DERIVED=ReasoningLab/build tools/flash.sh {{CONFIG}}
 
 # --- ReasoningKit (book-adaptation package; see REASONING_MODEL_TDD_PLAN.md) ---
 # These run on the Mac with the default toolchain (Xcode 26+); device runs go
