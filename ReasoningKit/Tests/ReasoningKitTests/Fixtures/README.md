@@ -17,6 +17,8 @@ Expected files:
 | `split_indices.json` | ch. 8 train/val split as explicit indices | book `random.Random(123)` shuffle (DIVERGENCE D-002) |
 | `training_metrics_sample.csv` | short GRPO metrics CSV in the book's schema | book ch. 6/7 training loop |
 | `think_tag_tokens.json` | reasoning tokenizer's single-token think-tag IDs | book §7.4 |
+| `tokenizer.json` / `tokenizer_reasoning.json` | the raw HF tokenizer files (base / reasoning variants), copied verbatim | exported bundle |
+| `val_loss_golden.json` | base-model mean answer-only CE over 3 validation examples | exported `.aimodel` on Mac |
 | `math500_test.json` / `dev25.json` | datasets (bundled as ReasoningKit *source* resources once downloaded) | MATH-500 (MIT license) |
 
 Schema structs live in `../Support/Fixtures.swift` and must stay in sync with

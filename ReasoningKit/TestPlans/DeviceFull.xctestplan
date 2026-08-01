@@ -1,0 +1,31 @@
+{
+  "configurations" : [
+    {
+      "id" : "8A1F8C0A-2222-4A2B-9C3D-000000000002",
+      "name" : "DeviceFull",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "environmentVariableEntries" : [
+      {
+        "key" : "REASONINGKIT_TESTPLAN",
+        "value" : "DeviceFull"
+      }
+    ],
+    "maximumTestExecutionTimeAllowance" : 600,
+    "testTimeoutsEnabled" : true
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:..",
+        "identifier" : "ReasoningKitTests",
+        "name" : "ReasoningKitTests"
+      }
+    }
+  ],
+  "version" : 1
+}

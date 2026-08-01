@@ -23,3 +23,20 @@ sim DEVICE="iPhone 17 Pro" CONFIG="Debug":
 # Run the unit tests in the iOS 27 simulator.
 test DEVICE="iPhone 17 Pro":
     tools/test.sh "{{DEVICE}}"
+
+# --- ReasoningKit (book-adaptation package; see REASONING_MODEL_TDD_PLAN.md) ---
+# These run on the Mac with the default toolchain (Xcode 26+); device runs go
+# through Xcode with the plans in ReasoningKit/TestPlans/.
+
+# UnitOnly plan: pure-Swift tests only; everything else skips cleanly.
+kit-test:
+    REASONINGKIT_TESTPLAN=UnitOnly swift test --package-path ReasoningKit
+
+# DeviceFull plan: everything except .heavy; .device/.parity skip when
+# artifacts/fixtures/FM runtime are absent (skip messages name the fix).
+kit-test-full:
+    swift test --package-path ReasoningKit
+
+# DeviceFull + .heavy (overnight-class: dev25 sweeps, baselines, milestones).
+kit-test-heavy:
+    REASONINGKIT_RUN_HEAVY=1 swift test --package-path ReasoningKit
