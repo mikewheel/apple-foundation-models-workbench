@@ -30,7 +30,7 @@ struct DemoGenerator: TextGenerator {
         let isEnhanced = req.prompt.contains("step") || !req.sampling.isGreedy
         let match = answersByProblem.first { req.prompt.contains($0.key) }
         let truth = match?.value ?? "42"
-        let bucket = abs((match?.key ?? req.prompt).hashValue) % 100
+        let bucket = Int(Self.stableHash(match?.key ?? req.prompt) % 100)
         let correct = bucket < (isEnhanced ? enhancedHitRate : baselineHitRate)
         let answer = correct ? truth : "\(truth)7"
 
@@ -51,6 +51,17 @@ struct DemoGenerator: TextGenerator {
             sampling: req.sampling,
             backend: id,
             finishReason: .endOfSequence)
+    }
+
+    /// Swift's String.hashValue is seeded per process launch, so it would make
+    /// the "deterministic" demo differ on every run. FNV-1a is stable.
+    private static func stableHash(_ s: String) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in s.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x100_0000_01b3
+        }
+        return hash
     }
 
     func stream(_ req: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error> {

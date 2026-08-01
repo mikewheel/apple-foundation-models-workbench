@@ -156,6 +156,9 @@ public struct SelfConsistencyRunner: Sendable {
         var counts: [String: Int] = [:]
 
         for i in 0..<config.k {
+            // Sampling k answers is the long pole; without this a cancelled
+            // run keeps issuing requests until the whole group is done.
+            try Task.checkCancellation()
             // Book seed rule (Listing 4.17): seed + i + 1, per sample.
             let seed = config.baseSeed + UInt64(i) + 1
             let result = try await generator.generate(GenerationRequest(

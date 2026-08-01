@@ -238,7 +238,13 @@ public protocol MetricsProbe: Sendable {
 public struct SystemMetricsProbe: MetricsProbe {
     public init() {}
     public func batteryLevel() async -> Double? { nil }
-    public func thermalState() async -> String {
+    public func thermalState() async -> String { Self.thermalStateNow() }
+
+    /// Synchronous reader, so callers tracking a running peak don't need an
+    /// await per sample. One mapping for every thermal readout in the project
+    /// — collapsing `.serious`/`.critical` into something milder would make a
+    /// hot run look comfortable.
+    public static func thermalStateNow() -> String {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal: return "nominal"
         case .fair: return "fair"
@@ -443,6 +449,7 @@ public struct ComparisonEngine: Sendable {
             } else if config.bestOfNEnabled {
                 var candidates: [String] = []
                 for i in 0..<config.bestOfN {
+                    try Task.checkCancellation()
                     let result = try await generator.generate(GenerationRequest(
                         prompt: prompt,
                         sampling: .sampled(
@@ -509,6 +516,7 @@ public struct ComparisonEngine: Sendable {
         do {
             var currentScore = try await scorer.score(question: question, answer: current)
             for round in 1...max(1, iterations) {
+                try Task.checkCancellation()
                 let critique = try await generator.generate(GenerationRequest(
                     prompt: PromptTemplates.critique(question: question, draft: current),
                     sampling: .greedy, maxNewTokens: maxNewTokens)).text
@@ -525,6 +533,8 @@ public struct ComparisonEngine: Sendable {
                     trace.append("refinement round \(round): revision rejected (\(String(format: "%.3f", revisionScore)) < \(String(format: "%.3f", currentScore)))")
                 }
             }
+        } catch is CancellationError {
+            trace.append("refinement stopped early")
         } catch {
             trace.append("refinement aborted: \(error.localizedDescription)")
         }
@@ -587,7 +597,7 @@ public struct ComparisonEngine: Sendable {
             .joined(separator: ", ")
     }
 
-    private static func worseThermal(_ a: String, _ b: String) -> String {
+    static func worseThermal(_ a: String, _ b: String) -> String {
         let order = ["nominal": 0, "fair": 1, "serious": 2, "critical": 3, "unknown": 0]
         return (order[b] ?? 0) > (order[a] ?? 0) ? b : a
     }

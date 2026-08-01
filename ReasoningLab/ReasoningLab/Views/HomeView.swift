@@ -67,7 +67,7 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                     } footer: {
-                        Text("The run keeps going in the background of the app. Tap to reopen it.")
+                        Text("The run keeps going while ReasoningLab is open — switching apps or locking the phone pauses it. Progress is saved as it goes, so nothing is lost either way. Tap to reopen.")
                     }
                 } else {
                     Section {

@@ -117,6 +117,18 @@ struct RunDetailView: View {
                                 problem: problem,
                                 status: .done(row))
                         }
+                    } else {
+                        // The problem text is unavailable (dataset changed, or
+                        // a run recorded against a different set). Show the
+                        // verdicts anyway rather than a missing row.
+                        HStack(spacing: 10) {
+                            Text(row.uniqueID)
+                                .font(.caption.monospaced())
+                                .lineLimit(1)
+                            Spacer()
+                            VerdictChip(label: "base", verdict: row.baseline.verdict)
+                            VerdictChip(label: "enh", verdict: row.enhanced.verdict)
+                        }
                     }
                 }
             } header: {

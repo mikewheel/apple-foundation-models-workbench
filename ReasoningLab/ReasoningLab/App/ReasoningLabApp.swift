@@ -10,6 +10,7 @@ import SwiftUI
 @main
 struct ReasoningLabApp: App {
     @State private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -35,6 +36,11 @@ struct ReasoningLabApp: App {
                         model.startRun()
                     }
                     #endif
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    // iOS suspends the app once it leaves the foreground, which
+                    // stalls the run — bank the graded rows before that.
+                    if phase != .active { model.handleLeavingForeground() }
                 }
         }
     }

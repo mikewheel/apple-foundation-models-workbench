@@ -4,7 +4,7 @@ import WebKit
 /// Renders mixed prose + LaTeX with the bundled KaTeX (fonts inlined into the
 /// CSS, so nothing depends on bundle folder layout and nothing touches the
 /// network). Content is built as sections of (title, body-with-$math$).
-struct MathSection {
+struct MathSection: Equatable {
     var title: String
     var badge: String?
     var badgeColor: Color = .secondary
@@ -26,17 +26,18 @@ struct MathWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
-        let html = Self.page(sections: sections)
-        if context.coordinator.lastHTML != html {
-            context.coordinator.lastHTML = html
-            view.loadHTMLString(html, baseURL: nil)
-        }
+        // Building the page inlines the whole KaTeX bundle (~650 KB), so
+        // compare the cheap inputs rather than the rendered output — this view
+        // is now reachable during a live run, where updates are frequent.
+        guard context.coordinator.lastSections != sections else { return }
+        context.coordinator.lastSections = sections
+        view.loadHTMLString(Self.page(sections: sections), baseURL: nil)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {
-        var lastHTML: String?
+        var lastSections: [MathSection]?
     }
 
     // MARK: - HTML assembly

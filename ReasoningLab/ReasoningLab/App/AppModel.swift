@@ -55,7 +55,6 @@ struct RunProgress {
     var completed: Int = 0
     var baselineCorrect: Int = 0
     var enhancedCorrect: Int = 0
-    var latestRow: ComparisonRow?
     var startedAt: Date = .now
 
     var fraction: Double { total > 0 ? Double(completed) / Double(total) : 0 }
@@ -116,6 +115,9 @@ final class AppModel {
     private(set) var completedRows: [String: ComparisonRow] = [:]
     /// The problem being worked right now (nil once the run ends).
     private(set) var inProgressID: String?
+    /// Filter state for the run worksheet. Lives here rather than in the view
+    /// because the full-screen cover is destroyed and rebuilt by Hide.
+    var worksheetOnlyDifferences = false
 
     // Enough state to persist a partial run if the graceful stop is forced.
     private var accumulatedRows: [ComparisonRow] = []
@@ -123,6 +125,16 @@ final class AppModel {
     private var runDataset = ""
     private var runConfig = TechniqueConfig()
     private var runBatteryStart: Double?
+    /// Assigned once per run so every checkpoint overwrites the same record
+    /// instead of littering the store with partial duplicates.
+    private var runID = UUID()
+    private var runPeakThermal = "nominal"
+    /// The most recently cancelled engine task. A new run waits for it so two
+    /// pipelines can never issue model requests at once.
+    private var retiringRunTask: Task<Void, Never>?
+    /// Rows already written to disk, so checkpoints are cheap and rare.
+    private var checkpointedRowCount = 0
+    private static let checkpointEvery = 5
 
     var isRunning: Bool {
         if case .running = runState { return true }
@@ -219,6 +231,10 @@ final class AppModel {
         runProblems = problems
         completedRows = [:]
         inProgressID = problems.first?.uniqueID
+        worksheetOnlyDifferences = false
+        runID = UUID()
+        runPeakThermal = SystemMetricsProbe.thermalStateNow()
+        checkpointedRowCount = 0
         runStartedAt = .now
         runDataset = dataset.rawValue
         runConfig = config
@@ -228,7 +244,11 @@ final class AppModel {
 
         let config = self.config
         let datasetName = dataset.rawValue
+        let retiring = retiringRunTask
         runTask = Task { [weak self] in
+            // Never overlap a previous engine that was cancelled but may still
+            // be unwinding an in-flight request.
+            await retiring?.value
             defer {
                 Task { @MainActor in
                     UIApplication.shared.isIdleTimerDisabled = false
@@ -252,10 +272,16 @@ final class AppModel {
                         progress.completed += 1
                         progress.baselineCorrect = baseline
                         progress.enhancedCorrect = enhanced
-                        progress.latestRow = row
                         self.runState = .running(progress)
-                    case .finished(let run):
+                        self.runPeakThermal = Self.worseThermal(
+                            self.runPeakThermal, SystemMetricsProbe.thermalStateNow())
+                        self.checkpointIfNeeded()
+                    case .finished(var run):
+                        // Reuse the run id so the final record replaces any
+                        // checkpoint rather than sitting beside it.
+                        run.id = self.runID
                         try? ComparisonStore.save(run)
+                        self.clearRunState()
                         self.refreshSavedRuns()
                         self.isStopping = false
                         self.inProgressID = nil
@@ -266,9 +292,14 @@ final class AppModel {
                 }
             } catch {
                 await MainActor.run {
-                    self?.isStopping = false
-                    self?.runState = .failed(error.localizedDescription)
-                    self?.showRunSheet = false
+                    guard let self else { return }
+                    // Keep whatever was graded before the failure.
+                    self.checkpoint(force: true)
+                    self.isStopping = false
+                    self.clearRunState()
+                    self.runState = .failed(error.localizedDescription)
+                    self.showRunSheet = false
+                    self.refreshSavedRuns()
                 }
             }
         }
@@ -289,30 +320,72 @@ final class AppModel {
     /// graded so far is still saved and opened, so the work isn't lost — only
     /// the partial problem is discarded.
     func forceStopRun() {
-        let total = totalProblemsForCurrentRun
+        guard isRunning else { return }
+        // Hold the cancelled task: the engine may still be unwinding a request,
+        // and a new run must not start issuing calls alongside it.
         runTask?.cancel()
+        retiringRunTask = runTask
         runTask = nil
         stopper = nil
         isStopping = false
-        inProgressID = nil
         UIApplication.shared.isIdleTimerDisabled = false
+
+        let saved = checkpoint(force: true)
+        clearRunState()
         runState = .idle
         showRunSheet = false
+        if let saved {
+            refreshSavedRuns()
+            lastFinishedRunID = saved
+        }
+    }
 
-        guard !accumulatedRows.isEmpty else { return }
+    /// Persist the partial run every few problems so a suspended or killed app
+    /// costs a handful of problems rather than hours of work. Checkpoints
+    /// reuse the run's id, so each one replaces the last.
+    private func checkpointIfNeeded() {
+        guard accumulatedRows.count - checkpointedRowCount >= Self.checkpointEvery else { return }
+        _ = checkpoint(force: false)
+    }
+
+    /// Writes the in-flight run as an interrupted record. Returns its id when
+    /// something was written.
+    @discardableResult
+    func checkpoint(force: Bool) -> UUID? {
+        guard isRunning, !accumulatedRows.isEmpty else { return nil }
+        guard force || accumulatedRows.count > checkpointedRowCount else { return nil }
+        let run = buildPartialRun()
+        do {
+            try ComparisonStore.save(run)
+            checkpointedRowCount = accumulatedRows.count
+            return run.id
+        } catch {
+            return nil
+        }
+    }
+
+    /// Called when the app leaves the foreground: iOS suspends us, so the run
+    /// stalls — bank the work before that happens.
+    func handleLeavingForeground() {
+        _ = checkpoint(force: true)
+        refreshSavedRuns()
+    }
+
+    private func buildPartialRun() -> ComparisonRun {
         let rows = accumulatedRows
         let wallTime = Date.now.timeIntervalSince(runStartedAt)
         let characters = rows.reduce(0) { $0 + $1.baseline.responseLength + $1.enhanced.responseLength }
         // Per-row call counts are exact; sum only what was recorded.
         let calls = rows.compactMap(\.modelCalls).reduce(0, +)
-        let run = ComparisonRun(
-            id: UUID(),
+        let batteryNow = UIDevice.current.batteryLevel
+        return ComparisonRun(
+            id: runID,
             dataset: runDataset,
             config: runConfig,
             startedAt: runStartedAt,
             finishedAt: .now,
             rows: rows,
-            totalProblems: total ?? rows.count,
+            totalProblems: runProblems.isEmpty ? rows.count : runProblems.count,
             interrupted: true,
             metrics: RunMetrics(
                 wallTime: wallTime,
@@ -320,16 +393,29 @@ final class AppModel {
                 charactersPerSecond: wallTime > 0 ? Double(characters) / wallTime : 0,
                 modelCalls: calls,
                 batteryStart: runBatteryStart,
-                batteryEnd: nil,
-                peakThermalState: ProcessInfo.processInfo.thermalState == .nominal ? "nominal" : "fair"))
-        try? ComparisonStore.save(run)
-        refreshSavedRuns()
-        accumulatedRows = []
-        lastFinishedRunID = run.id
+                batteryEnd: batteryNow >= 0 ? Double(batteryNow) : nil,
+                peakThermalState: runPeakThermal))
     }
 
+    /// Drops run-scoped state at every terminal path, so a later stray call
+    /// can't resurrect finished rows as a second, "interrupted" run.
+    private func clearRunState() {
+        accumulatedRows = []
+        runProblems = []
+        completedRows = [:]
+        inProgressID = nil
+        checkpointedRowCount = 0
+        stopper = nil
+    }
+
+    /// Clears a terminal state (e.g. the failure alert) back to idle.
     func dismissRunResult() {
-        runState = .idle
+        if case .failed = runState { runState = .idle }
+    }
+
+    private static func worseThermal(_ a: String, _ b: String) -> String {
+        let rank = ["nominal": 0, "fair": 1, "serious": 2, "critical": 3, "unknown": 0]
+        return (rank[b] ?? 0) > (rank[a] ?? 0) ? b : a
     }
 
     func delete(_ run: ComparisonRun) {

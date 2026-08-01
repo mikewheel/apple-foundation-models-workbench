@@ -1,5 +1,6 @@
-import SwiftUI
+import Combine
 import ReasoningKit
+import SwiftUI
 
 /// The live worksheet: score race and progress up top, then every problem in
 /// the evaluation set with its status, filling in as the run works through
@@ -9,7 +10,6 @@ import ReasoningKit
 struct RunView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmStop = false
-    @State private var onlyDifferences = false
 
     var body: some View {
         NavigationStack {
@@ -42,6 +42,13 @@ struct RunView: View {
                         Button("Stop", role: .destructive) { confirmStop = true }
                     }
                 }
+                ToolbarItem(placement: .bottomBar) {
+                    Toggle(isOn: Bindable(model).worksheetOnlyDifferences) {
+                        Label("Only where they disagree", systemImage: "arrow.triangle.branch")
+                    }
+                    .toggleStyle(.button)
+                    .font(.footnote)
+                }
             }
             .navigationDestination(for: String.self) { problemID in
                 if let problem = model.runProblems.first(where: { $0.uniqueID == problemID }) {
@@ -50,6 +57,12 @@ struct RunView: View {
                         row: model.completedRows[problemID],
                         status: model.status(for: problem),
                         configSummary: model.config.summary)
+                } else {
+                    // The run ended (state cleared) while this was pushed.
+                    ContentUnavailableView(
+                        "Problem unavailable",
+                        systemImage: "questionmark.square",
+                        description: Text("This run has finished — open it from Past runs to see the results."))
                 }
             }
             .confirmationDialog(
@@ -73,8 +86,12 @@ struct RunView: View {
             worksheetList(progress)
                 .safeAreaInset(edge: .bottom, alignment: .trailing) {
                     // Compact and trailing so it obscures as little of the
-                    // worksheet as possible while it floats over the list.
-                    if let current = model.inProgressID {
+                    // worksheet as possible. Only offered when the target row
+                    // is actually on the list — under the disagreements filter
+                    // the running problem has no verdicts yet, so scrolling to
+                    // it would silently do nothing.
+                    if let current = model.inProgressID,
+                       visibleProblems.contains(where: { $0.uniqueID == current }) {
                         Button {
                             withAnimation { proxy.scrollTo(current, anchor: .center) }
                         } label: {
@@ -116,7 +133,11 @@ struct RunView: View {
                                 .font(.subheadline.monospacedDigit())
                             Spacer()
                             if let eta = progress.etaSeconds {
-                                Text("≈ \(Duration.seconds(eta).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) left")
+                                Text("≈ \(Duration.seconds(eta).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))) left")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            } else if progress.completed == 0 {
+                                Text("estimating…")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
@@ -135,6 +156,13 @@ struct RunView: View {
             }
 
             Section {
+                if visibleProblems.isEmpty {
+                    ContentUnavailableView(
+                        "No disagreements yet",
+                        systemImage: "equal.circle",
+                        description: Text("Both arms have answered every graded problem the same way so far."))
+                        .listRowBackground(Color.clear)
+                }
                 ForEach(visibleProblems, id: \.uniqueID) { problem in
                     NavigationLink(value: problem.uniqueID) {
                         ProblemRowView(
@@ -145,14 +173,7 @@ struct RunView: View {
                     .id(problem.uniqueID)
                 }
             } header: {
-                HStack {
-                    Text("Problems")
-                    Spacer()
-                    Toggle("Only disagreements", isOn: $onlyDifferences)
-                        .toggleStyle(.button)
-                        .font(.caption)
-                        .textCase(nil)
-                }
+                Text(model.worksheetOnlyDifferences ? "Disagreements" : "Problems")
             } footer: {
                 Text("Tap any problem to see its full text and both models' answers. Rows fill in as the run reaches them.")
             }
@@ -166,8 +187,11 @@ struct RunView: View {
     }
 
     private var visibleProblems: [MathProblem] {
-        guard onlyDifferences else { return model.runProblems }
+        guard model.worksheetOnlyDifferences else { return model.runProblems }
         return model.runProblems.filter { problem in
+            // Keep the running problem visible so the filtered view still has
+            // a live anchor (and the "Now" button a target).
+            if problem.uniqueID == model.inProgressID { return true }
             guard case .done(let row) = model.status(for: problem) else { return false }
             return (row.baseline.verdict == .correct) != (row.enhanced.verdict == .correct)
         }
@@ -271,7 +295,7 @@ struct TelemetryStrip: View {
             Label(thermalLabel, systemImage: "thermometer.medium")
                 .foregroundStyle(thermalColor)
             Spacer()
-            Label("Hide keeps it running", systemImage: "info.circle")
+            Label("Stays running while the app is open", systemImage: "info.circle")
         }
         .font(.caption)
         .foregroundStyle(.secondary)
