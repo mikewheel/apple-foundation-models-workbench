@@ -331,4 +331,99 @@ struct Ch05_ScoringRefinementTests {
             _ = try JSONDecoder().decode(RefinementConfig.self, from: Data(garbage.utf8))
         }
     }
+
+    // MARK: - Definition of done
+
+    /// **The project's definition of done.** Stacking the book's inference-time
+    /// techniques on Apple's shipped model must beat that same model answering
+    /// plain — strictly, on dev25, against the recorded greedy baseline.
+    ///
+    /// Every technique in scope runs here in one place: chain-of-thought
+    /// prompting (ch. 4), self-consistency voting over k seeded samples
+    /// (ch. 4), best-of-N under the heuristic scorer (ch. 5), and the
+    /// critique→refine loop (ch. 5). The assertion is on the *best* of them,
+    /// because the question this project asks is not "does technique X help"
+    /// but "how much is in there at all".
+    ///
+    /// It is red until it isn't, and it is allowed to stay red: a well-run
+    /// experiment that finds nothing is a real answer, and the honest way to
+    /// record that outcome is to leave this failing and write up why. What is
+    /// NOT allowed is deleting it to make the suite green — hence `.milestone`.
+    ///
+    /// The per-technique reports it writes are the actual deliverable; this
+    /// assertion is just the headline.
+    @Test(
+        .tags(.device, .heavy, .milestone),
+        .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage))
+    )
+    func techniqueLadderBeatsGreedyBaselineOnDev25() async throws {
+        let baseline = try #require(
+            try Baselines.latest(backend: .appleFM, dataset: "dev25"),
+            "record the greedy dev25 baseline first (Ch03 baselineIsRecordedOnce)")
+
+        let problems = try MathDataset.dev25()
+        let backend = AppleFMBackend()
+        let harness = EvalHarness()
+
+        // Rung 1 — chain-of-thought: same template plus the book's p. 100 suffix.
+        let cot = try await harness.run(
+            backend: backend,
+            problems: problems,
+            dataset: "dev25",
+            sampling: .greedy,
+            cotSuffix: true)
+
+        // Rungs 2–4 — techniques that resolve a single answer per problem from
+        // several generations, graded with the same ch. 3 verifier the harness
+        // uses so the accuracies are directly comparable to the baseline.
+        let selfConsistency = SelfConsistencyRunner(
+            config: SelfConsistencyConfig(k: 5, baseSeed: 0, tiebreak: .firstAppearance))
+        let scorer = HeuristicScorer()
+
+        var scAccuracy = 0.0, bestOfNAccuracy = 0.0, refineAccuracy = 0.0
+        for problem in problems {
+            let question = problem.problem
+
+            let vote = try await selfConsistency.run(question: question, generator: backend)
+            if let winner = vote.winner,
+               try Grader.gradeAnswer(modelAnswer: winner, groundTruth: problem.answer) {
+                scAccuracy += 1
+            }
+
+            let candidates = vote.samples.map(\.text)
+            let pick = try await BestOfN.select(
+                candidates: candidates, question: question, scorer: scorer)
+            if try Grader.gradeAnswer(
+                modelAnswer: candidates[pick.index], groundTruth: problem.answer) {
+                bestOfNAccuracy += 1
+            }
+
+            let refined = try await SelfRefinementRunner(
+                config: RefinementConfig(iterations: 1, scorer: .heuristic)
+            ).run(question: question, generator: backend, scorer: scorer)
+            if try Grader.gradeAnswer(
+                modelAnswer: refined.finalAnswer, groundTruth: problem.answer) {
+                refineAccuracy += 1
+            }
+        }
+        let n = Double(problems.count)
+        let ladder: [(name: String, accuracy: Double)] = [
+            ("chain-of-thought", cot.accuracy),
+            ("self-consistency k=5", scAccuracy / n),
+            ("best-of-5 heuristic", bestOfNAccuracy / n),
+            ("self-refinement x1", refineAccuracy / n),
+        ]
+        for rung in ladder {
+            #expect(rung.accuracy >= 0.0 && rung.accuracy <= 1.0,
+                    "\(rung.name): accuracy must be a valid fraction")
+        }
+
+        let best = try #require(ladder.max(by: { $0.accuracy < $1.accuracy }))
+        #expect(best.accuracy > baseline.accuracy,
+                """
+                no technique beat the plain greedy baseline on dev25 \
+                (baseline \(baseline.accuracy), best \(best.name) \(best.accuracy)). \
+                Rungs: \(ladder.map { "\($0.name)=\($0.accuracy)" }.joined(separator: ", "))
+                """)
+    }
 }

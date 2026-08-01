@@ -1,5 +1,27 @@
 # Build a Reasoning Model (From Scratch) → iPhone 17 / iOS 27 Adaptation Plan
 
+> ## ⚠️ Scope note (current) — read this first
+>
+> **The implemented project is Track A only: Apple's built-in on-device model.**
+> The open-weights Core AI / Qwen3-0.6B track described below was scaffolded and
+> then deliberately removed, to focus the work on a single question: *how far can
+> inference-time technique alone push a model you cannot open?*
+>
+> In scope today: chapter 3's verifier and eval harness (in full), chapter 4's
+> CoT and self-consistency, chapter 5's heuristic scoring, best-of-N, and
+> self-refinement, plus the observable parts of chapter 2. Out of scope:
+> chapters 6–8 (RL training, GRPO, distillation), the from-scratch samplers,
+> and the logprob scorer — each needs logits, token IDs, or weight access that
+> the Foundation Models API does not expose.
+>
+> `DIVERGENCES.md` §D-000 has the full capability table and the reasoning. The
+> removed code lives in this branch's history under commits titled
+> "Narrow scope: …"; **everything below is retained unchanged** as the design of
+> record, so the second track can be revived without re-deriving it.
+>
+> Where this document and the repo disagree, the repo wins — and any rule below
+> that references Core AI, artifacts, or training simply does not apply yet.
+
 **Purpose.** This document adapts Sebastian Raschka's *Build a Reasoning Model (From Scratch)* (Manning, 2026 — 8 chapters, 21 exercises, Python/PyTorch, Qwen3-0.6B) into an on-device iOS 27 project. It is written to be handed to Claude Code, which should turn the per-chapter "Failing tests" sections into a compiling, red Swift Testing suite inside the existing demo app repo (currently: single-turn calls to the iOS 27 on-device model). Mike then implements chapter by chapter until each suite goes green.
 
 **The two deployment targets, per the project thesis:**

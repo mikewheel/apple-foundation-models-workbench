@@ -119,26 +119,35 @@ app/
   through the host app to avoid duplicate static linking.
 - Apple `FoundationModels` and `SwiftData` (system frameworks).
 
-## ReasoningKit — the "Build a Reasoning Model" adaptation
+## ReasoningKit — how much reasoning can you squeeze out of Apple's model?
 
-`ReasoningKit/` is a local Swift package adapting Sebastian Raschka's *Build a
-Reasoning Model (From Scratch)* to this stack: every book experiment runs as a
-two-column comparison between Apple's system model (Foundation Models, Track A)
-and an open-weights Qwen3-0.6B exported through Apple's Core AI framework
-(Track B). The full per-chapter design lives in
-[REASONING_MODEL_TDD_PLAN.md](REASONING_MODEL_TDD_PLAN.md); deliberate
-book-divergences are ledgered in [DIVERGENCES.md](DIVERGENCES.md).
+`ReasoningKit/` is a local Swift package adapting the inference-time half of
+Sebastian Raschka's *Build a Reasoning Model (From Scratch)* to Apple's built-in
+on-device model. The book improves a model three ways — better prompting and
+sampling at inference time, RL training, and distillation. Only the first is
+possible against a model you cannot open, so that is the whole project: a
+verified math evaluator, then chain-of-thought, self-consistency, best-of-N, and
+self-refinement stacked on top of it, each measured against a recorded baseline.
 
-The package is built test-first: eight Swift Testing suites (Ch01–Ch08, ~90
-tests) are checked in **red** against compiling stubs, and implementation
-proceeds chapter by chapter until each goes green. Run them with:
+The interesting part is the boundary. Foundation Models gives you prompts,
+sampling knobs, seeds, and text; it never gives you logits, per-token
+logprobs, token IDs, or weights. Those absences are named in the type system and
+pinned by tests, so a technique that needs them fails loudly instead of quietly
+becoming something weaker.
+
+Design of record: [REASONING_MODEL_TDD_PLAN.md](REASONING_MODEL_TDD_PLAN.md)
+(which also retains the deferred open-weights track). Scope rationale and
+deliberate book-divergences: [DIVERGENCES.md](DIVERGENCES.md).
+
+The package is built test-first: five Swift Testing suites are checked in
+**red** against compiling stubs, and implementation proceeds chapter by chapter
+until each goes green.
 
 ```bash
 just kit-test        # UnitOnly plan — pure Swift, runs anywhere
-just kit-test-full   # DeviceFull — adds .device/.parity (skip cleanly sans artifacts)
-just kit-test-heavy  # + .heavy overnight-class runs and .milestone roadmap tests
+just kit-test-full   # DeviceFull — adds .device tests (skip cleanly without Apple Intelligence)
+just kit-test-heavy  # + .heavy dev25 evals and sweeps
 ```
 
-Mac-side tooling in `tools/`: `record_fixtures.py` (parity goldens from the
-book's own package), `export_model.sh` / `export_checkpoint.py` (Core AI
-exports via `apple/coreai-models`).
+`tools/record_fixtures.py` records the one book-parity golden that needs no
+model (the verifier corpus) and bundles the MATH-500 / dev25 datasets.
