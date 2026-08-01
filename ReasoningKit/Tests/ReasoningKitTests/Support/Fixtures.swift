@@ -53,15 +53,20 @@ enum Fixtures {
 // MARK: - Fixture schema (plan §3)
 
 /// verifier_corpus.json: (model_answer, ground_truth, verdict) triples where
-/// verdict is the book's grade_answer output.
+/// verdict is the output of the book's actual `grade_answer`, produced by
+/// running it (tools/record_fixtures.py). `extract_first` marks rows that are
+/// full model responses: those grade `extract_final_candidate(model_answer)`
+/// rather than the raw string, mirroring the harness pipeline.
 struct VerifierCorpusEntry: Codable {
     var modelAnswer: String
     var groundTruth: String
     var verdict: Bool
+    var extractFirst: Bool
 
     enum CodingKeys: String, CodingKey {
         case modelAnswer = "model_answer"
         case groundTruth = "ground_truth"
         case verdict
+        case extractFirst = "extract_first"
     }
 }

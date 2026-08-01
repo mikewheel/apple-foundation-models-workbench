@@ -43,25 +43,39 @@ RESOURCES = REPO / "ReasoningKit/Sources/ReasoningKit/Resources"
 
 
 def record_verifier_corpus() -> None:
-    # TODO(book): from reasoning_from_scratch.<ch03 module> import grade_answer
-    # Write FIXTURES/verifier_corpus.json as a JSON array of
-    #   {"model_answer": ..., "ground_truth": ..., "verdict": grade_answer(...)}
-    # Schema must stay in sync with VerifierCorpusEntry in
-    # Tests/ReasoningKitTests/Support/Fixtures.swift.
-    #
-    # Target: 100% agreement with the Swift grader, zero exclusions. Any case
-    # that cannot be matched goes in DIVERGENCES.md with a justification.
-    raise NotImplementedError("TODO: wire to reasoning_from_scratch grade_answer")
+    """Delegates to gen_verifier_corpus.py, which runs the book's actual
+    grade_answer (tools/book_verifier.py — the verifier functions extracted
+    verbatim from rasbt/reasoning-from-scratch, Apache-2.0) over the case
+    battery. Needs sympy: `python3 -m venv .venv && .venv/bin/pip install
+    sympy`, then run with that interpreter. Schema stays in sync with
+    VerifierCorpusEntry (incl. extract_first)."""
+    import subprocess
+    out = FIXTURES / "verifier_corpus.json"
+    subprocess.run(
+        [sys.executable, str(pathlib.Path(__file__).parent / "gen_verifier_corpus.py"), str(out)],
+        check=True)
 
 
 def record_datasets() -> None:
-    # TODO(datasets): download MATH-500 (HuggingFaceH4/MATH-500) →
-    # RESOURCES/math500_test.json with the book's schema
-    # (problem/answer/solution/level/subject/unique_id). Then build
-    # RESOURCES/dev25.json: 25 problems, exactly 5 per level 1–5, chosen once
-    # and FIXED by unique_id so every accuracy number in the project is
-    # comparable across runs. Print the chosen unique_ids for review.
-    raise NotImplementedError("TODO: bundle math500_test.json + stratified dev25.json")
+    """Downloads MATH-500 and rebuilds the bundled resources. dev25 selection
+    is deterministic (sorted by unique_id within each level, first 5) so the
+    subset is stable across regenerations."""
+    import json
+    import urllib.request
+    url = "https://huggingface.co/datasets/HuggingFaceH4/MATH-500/resolve/main/test.jsonl"
+    with urllib.request.urlopen(url) as resp:
+        rows = [json.loads(line) for line in resp.read().decode().splitlines() if line.strip()]
+    assert len(rows) == 500, f"expected 500 problems, got {len(rows)}"
+    (RESOURCES / "math500_test.json").write_text(
+        json.dumps(rows, ensure_ascii=False, indent=1))
+    dev25 = []
+    for level in range(1, 6):
+        picks = sorted((r for r in rows if r["level"] == level),
+                       key=lambda r: r["unique_id"])[:5]
+        assert len(picks) == 5, f"level {level}"
+        dev25 += picks
+    (RESOURCES / "dev25.json").write_text(json.dumps(dev25, ensure_ascii=False, indent=1))
+    print("dev25 unique_ids:", [r["unique_id"] for r in dev25])
 
 
 RECORDERS = {

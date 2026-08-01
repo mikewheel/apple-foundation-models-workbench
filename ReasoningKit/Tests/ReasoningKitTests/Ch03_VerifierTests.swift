@@ -123,14 +123,22 @@ struct Ch03_VerifierTests {
     /// Plan item 6 — `grade_answer` accepts equivalent forms: normalized
     /// string equality first, else per-part `MathExpr` equivalence
     /// (exact-rational: 28/6 == 14/3, finite decimals rationalize exactly,
-    /// tuples compare element-wise).
+    /// tuples compare element-wise, radicals reduce: 1/√2 == √2/2).
+    ///
+    /// NOTE two of the plan's original expectations were corrected against
+    /// the book's *actual* code (we ran `grade_answer` itself to find out —
+    /// see DIVERGENCES.md "plan corrections"): `("14/3.", "14/3")` and the
+    /// cross-form pi tuple `("( 3, \frac{\pi}{2} )", "(3,pi/2)")` are both
+    /// REJECTED by the book (sympy parses neither `14/3.` nor `\pi`), so they
+    /// live in the reject test below. The same-form pi tuple passes via
+    /// normalized string equality and is pinned here instead.
     @Test(.tags(.unit))
     func gradeAcceptsEquivalentForms() throws {
         let cases: [(label: String, model: String, truth: String)] = [
             ("unreduced fraction", "28/6", "14/3"),
             ("decimal vs fraction", "0.5", "1/2"),
-            ("trailing period kept by extraction", "14/3.", "14/3"),
-            ("tuple with LaTeX pi element-wise", "( 3, \\frac{\\pi}{2} )", "(3,pi/2)"),
+            ("same-form pi tuple (string path)", "( 3, \\frac{\\pi}{2} )", "\\left( 3, \\frac{\\pi}{2} \\right)"),
+            ("radical division", "\\frac{1}{\\sqrt{2}}", "\\frac{\\sqrt{2}}{2}"),
         ]
         for c in cases {
             let verdict = try Grader.gradeAnswer(modelAnswer: c.model, groundTruth: c.truth)
@@ -138,12 +146,16 @@ struct Ch03_VerifierTests {
         }
     }
 
-    /// Plan item 7 — non-equivalent values are rejected.
+    /// Plan item 7 — non-equivalent (or book-unparseable) values are
+    /// rejected. The last two rows are the plan corrections noted above: the
+    /// book's grader really does reject them, verified by running it.
     @Test(.tags(.unit))
     func gradeRejectsNonEquivalent() throws {
         let cases: [(label: String, model: String, truth: String)] = [
             ("integer vs fraction", "10", "14/3"),
             ("different fractions", "1/3", "2/3"),
+            ("trailing-dot decimal is unparseable (book behavior)", "14/3.", "14/3"),
+            ("cross-form pi: \\pi never parses (book behavior)", "( 3, \\frac{\\pi}{2} )", "(3,pi/2)"),
         ]
         for c in cases {
             let verdict = try Grader.gradeAnswer(modelAnswer: c.model, groundTruth: c.truth)
@@ -189,11 +201,16 @@ struct Ch03_VerifierTests {
         let corpus = try Fixtures.load([VerifierCorpusEntry].self, from: "verifier_corpus.json")
         try #require(!corpus.isEmpty, "verifier_corpus.json must contain at least one entry")
         for entry in corpus {
+            // extract_first rows are full model responses: grade the
+            // extracted candidate, exactly as the harness does.
+            let candidate = entry.extractFirst
+                ? try AnswerExtraction.extractFinalCandidate(entry.modelAnswer)
+                : entry.modelAnswer
             let verdict = try Grader.gradeAnswer(
-                modelAnswer: entry.modelAnswer, groundTruth: entry.groundTruth)
+                modelAnswer: candidate, groundTruth: entry.groundTruth)
             #expect(
                 verdict == entry.verdict,
-                "corpus disagreement: (model_answer: \(entry.modelAnswer), ground_truth: \(entry.groundTruth), book verdict: \(entry.verdict), Swift verdict: \(verdict))")
+                "corpus disagreement: (model_answer: \(entry.modelAnswer.prefix(80)), ground_truth: \(entry.groundTruth), book verdict: \(entry.verdict), Swift verdict: \(verdict))")
         }
     }
 
