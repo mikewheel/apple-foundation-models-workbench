@@ -139,9 +139,11 @@ Design of record: [REASONING_MODEL_TDD_PLAN.md](REASONING_MODEL_TDD_PLAN.md)
 (which also retains the deferred open-weights track). Scope rationale and
 deliberate book-divergences: [DIVERGENCES.md](DIVERGENCES.md).
 
-The package is built test-first: five Swift Testing suites are checked in
-**red** against compiling stubs, and implementation proceeds chapter by chapter
-until each goes green.
+The package is implemented and green: five Swift Testing suites (built
+test-first from the plan, now passing), with the grader pinned to **101/101
+agreement** with the book's own Python `grade_answer` on a recorded corpus,
+and the device tests running against the real model on Apple Intelligence
+hardware.
 
 ```bash
 just kit-test        # UnitOnly plan — pure Swift, runs anywhere
@@ -150,4 +152,21 @@ just kit-test-heavy  # + .heavy dev25 evals and sweeps
 ```
 
 `tools/record_fixtures.py` records the one book-parity golden that needs no
-model (the verifier corpus) and bundles the MATH-500 / dev25 datasets.
+model (the verifier corpus, graded by the book's actual code) and bundles the
+MATH-500 / dev25 datasets.
+
+## ReasoningLab — the demo app
+
+`ReasoningLab/` is the end-user face of all of it: a self-contained iOS 27 app
+(iPhone 17 class) that runs Apple's on-device model **out of the box** against
+an **enhanced** pipeline — chain-of-thought, self-consistency voting,
+best-of-N, self-refinement, all configurable in a menu whose every control
+names its book section — over Dev 25 or the full MATH-500, live score race and
+telemetry included (battery, thermal, chars/sec). Every problem drills down to
+the question, expected answer, and both responses, typeset offline with
+bundled KaTeX.
+
+```bash
+just lab-sim     # build + launch in the iOS 27 simulator
+just lab-flash   # build + install on a connected iPhone
+```

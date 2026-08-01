@@ -84,6 +84,38 @@ one for `Baselines.latest`. Pinned by `cotAccuracyRunRecordedAgainstBaseline`.
 Dropped with the from-scratch samplers. Recorded here only so the plan's
 Ch04 test-4 spec isn't silently unaccounted for.
 
+## D-006 — Whole-string bare fractions canonicalize in normalization (ch. 3/4)
+
+**Book:** `normalize_text("14/3")` returns `14/3`. **Here:** a final step
+canonicalizes a whole-string bare fraction to the `\frac` output form,
+`14/3` → `(14)/(3)`, so every fraction spelling collapses to one normalized
+key — the ch. 4 vote-key pooling (D-001) requires `14/3` and `\frac{14}{3}`
+to land in the same bucket. Verdict-level grading is unaffected (both grader
+sides normalize identically; the parts still compare equivalent — reverified
+against the corpus, 101/101). Pinned by `normalizeFractionForms` and
+`voteKeyIsNormalized`.
+
+## D-007 — Vote key uses boxed-or-raw, not the full extraction fallback (ch. 4)
+
+The plan's literal formula `normalize(extractFinalCandidate(x))` is
+unsatisfiable for bare LaTeX like `\frac{14}{3}`: with no box present, the
+book's last-number fallback extracts `3`. `MajorityVote.voteKey` therefore
+normalizes `lastBoxed(x) ?? x` — its input is an already-extracted candidate.
+The runner still computes `extracted = extractFinalCandidate(text)` first, so
+the end-to-end pipeline for model answers is exactly D-001's
+`normalize(extract(answer))`.
+
+## D-008 — MathExpr's reach vs. sympy, outside the corpus (ch. 3)
+
+The grader agrees with the book's on all 101 recorded cases (zero
+exclusions). Beyond the corpus, known places where sympy would accept and
+MathExpr parse-fails (→ falls back to string equality, i.e. grades false
+unless identical): symbolic division (`2x/x`), division by radical *sums*
+(`1/(1+√2)`), `sqrt(x)**2`, multi-letter symbol splitting (`xy` vs `yx`), and
+arbitrary-precision integers (we fail closed on Int64 overflow). These can
+only make the on-device accuracy read marginally *lower*, never higher, and
+none involve forms MATH-500 ground truths use.
+
 ---
 
 # Plan corrections (plan vs. book, caught during transcription)
@@ -98,6 +130,10 @@ Ch04 test-4 spec isn't silently unaccounted for.
 - **Ch02 §-numbers:** the plan cites the stats helper as §2.8, KV caching as
   §2.9, and `torch.compile` as §2.10; in the book these are §2.7 (Listing 2.3),
   §2.8, and §2.9 respectively.
+- **Grader expectations (verified by execution):** the plan expected
+  `("14/3.", "14/3")` and the cross-form pi tuple to grade correct; the book's
+  own `grade_answer` rejects both (sympy parses neither `14/3.` nor `\pi`).
+  The corpus records the book's real verdicts and the unit tests now pin them.
 
 # Book errata observed
 
