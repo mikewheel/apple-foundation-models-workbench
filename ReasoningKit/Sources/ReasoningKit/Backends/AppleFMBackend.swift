@@ -60,17 +60,30 @@ public struct AppleFMBackend: TextGenerator {
         let session = LanguageModelSession(model: .default)
         let options = Self.generationOptions(for: req)
         let start = Date()
-        let response = try await session.respond(to: req.prompt, options: options)
-        let wallTime = Date().timeIntervalSince(start)
-        return GenerationResult(
-            text: response.content,
-            tokenCount: nil, // The API hides tokens; nil is the honest value.
-            wallTime: wallTime,
-            tokensPerSecond: nil,
-            sampling: req.sampling,
-            backend: .appleFM,
-            finishReason: nil
-        )
+        do {
+            let response = try await session.respond(to: req.prompt, options: options)
+            let wallTime = Date().timeIntervalSince(start)
+            return GenerationResult(
+                text: response.content,
+                tokenCount: nil, // The API hides tokens; nil is the honest value.
+                wallTime: wallTime,
+                tokensPerSecond: nil,
+                sampling: req.sampling,
+                backend: .appleFM,
+                finishReason: nil
+            )
+        } catch let error as LanguageModelSession.GenerationError {
+            switch error {
+            case .guardrailViolation, .refusal:
+                // The system model declined (plan §6.5). Surface as
+                // `.refused` so the eval harness records its own verdict
+                // category instead of counting a guardrail hit as "wrong".
+                throw ReasoningKitError.refused(
+                    error.errorDescription ?? String(describing: error))
+            default:
+                throw error
+            }
+        }
         #else
         throw ReasoningKitError.backendUnavailable(.appleFM, reason: "FoundationModels framework is not available on this platform.")
         #endif

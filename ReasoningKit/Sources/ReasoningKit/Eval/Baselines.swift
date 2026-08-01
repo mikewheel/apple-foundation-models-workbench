@@ -40,18 +40,50 @@ public struct BaselineRecord: Sendable, Codable, Equatable {
 }
 
 public enum Baselines {
-    /// Appends a dated record; never mutates existing ones.
+    /// Appends a dated record; never mutates existing ones. One file per
+    /// record — `Application Support/ReasoningKit/Baselines/
+    /// <backend>-<dataset>-<timestamp>-<suffix>.json` — so append-only holds
+    /// by construction: the random suffix keeps two records taken in the same
+    /// instant from colliding.
     public static func record(_ record: BaselineRecord) throws -> URL {
-        throw ReasoningKitError.unimplemented(#function)
+        let dir = try ReasoningKitStorage.directory("Baselines")
+        let name = "\(record.backend.rawValue)-\(record.dataset)"
+            + "-\(ReasoningKitStorage.timestampComponent(record.recordedAt))"
+            + "-\(UUID().uuidString.prefix(8)).json"
+        let url = dir.appendingPathComponent(name)
+        try ReasoningKitStorage.encoder.encode(record).write(to: url, options: .atomic)
+        return url
     }
 
-    /// All records for a (backend, dataset), oldest first.
+    /// All records for a (backend, dataset), oldest first. `recordedAt`
+    /// round-trips at second precision (ISO 8601), so ties break on filename,
+    /// whose timestamp keeps fractional seconds. Undecodable historical
+    /// siblings are skipped, not fatal.
     public static func records(backend: BackendID, dataset: String) throws -> [BaselineRecord] {
-        throw ReasoningKitError.unimplemented(#function)
+        let dir = try ReasoningKitStorage.directory("Baselines")
+        let files = try FileManager.default
+            .contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }
+        let decoder = ReasoningKitStorage.decoder
+        let matched: [(url: URL, record: BaselineRecord)] = files.compactMap { url in
+            guard let data = try? Data(contentsOf: url),
+                  let record = try? decoder.decode(BaselineRecord.self, from: data),
+                  record.backend == backend, record.dataset == dataset
+            else { return nil }
+            return (url, record)
+        }
+        return matched
+            .sorted {
+                if $0.record.recordedAt != $1.record.recordedAt {
+                    return $0.record.recordedAt < $1.record.recordedAt
+                }
+                return $0.url.lastPathComponent < $1.url.lastPathComponent
+            }
+            .map(\.record)
     }
 
     /// Most recent record, or nil when none has been taken yet.
     public static func latest(backend: BackendID, dataset: String) throws -> BaselineRecord? {
-        throw ReasoningKitError.unimplemented(#function)
+        try records(backend: backend, dataset: dataset).last
     }
 }

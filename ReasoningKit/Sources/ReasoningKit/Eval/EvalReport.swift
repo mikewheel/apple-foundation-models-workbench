@@ -61,8 +61,11 @@ public struct EvalReport: Sendable, Codable, Equatable {
     /// Which dataset the run covered (e.g. "dev25", "math500").
     public var dataset: String
 
-    /// Aggregates (accuracy over non-error rows, avgResponseLength) are
-    /// computed here so synthetic-report tests can pin them (Exercise 3.2).
+    /// Aggregates are computed here so synthetic-report tests can pin them
+    /// (Exercise 3.2). Accuracy counts only `.correct` in the numerator with
+    /// ALL rows in the denominator — a refused or errored problem is its own
+    /// category but is not free. avgResponseLength is the mean over all rows.
+    /// Empty rows → both aggregates are 0.
     public static func build(
         backend: BackendID,
         promptVariant: PromptVariant,
@@ -72,22 +75,91 @@ public struct EvalReport: Sendable, Codable, Equatable {
         startedAt: Date,
         finishedAt: Date
     ) throws -> EvalReport {
-        throw ReasoningKitError.unimplemented(#function)
+        let count = Double(rows.count)
+        let correct = rows.count(where: { $0.verdict == .correct })
+        let totalLength = rows.reduce(0) { $0 + $1.responseLength }
+        return EvalReport(
+            backend: backend,
+            promptVariant: promptVariant,
+            sampling: sampling,
+            rows: rows,
+            accuracy: rows.isEmpty ? 0 : Double(correct) / count,
+            avgResponseLength: rows.isEmpty ? 0 : Double(totalLength) / count,
+            startedAt: startedAt,
+            finishedAt: finishedAt,
+            dataset: dataset)
+    }
+}
+
+/// Shared on-disk layout: everything this package persists lives under
+/// Application Support/ReasoningKit/. Used by the report store, baselines,
+/// and the run logger.
+enum ReasoningKitStorage {
+    /// `Application Support/ReasoningKit[/component]`, created as needed.
+    static func directory(_ component: String? = nil) throws -> URL {
+        guard let support = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask).first
+        else {
+            throw ReasoningKitError.backendUnavailable(
+                .appleFM, reason: "no Application Support directory on this platform")
+        }
+        var dir = support.appendingPathComponent("ReasoningKit", isDirectory: true)
+        if let component {
+            dir = dir.appendingPathComponent(component, isDirectory: true)
+        }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// ISO8601-ish filename component: fractional seconds so back-to-back
+    /// writes still sort chronologically by name, ":" replaced for
+    /// filesystem friendliness.
+    static func timestampComponent(_ date: Date = Date()) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date).replacingOccurrences(of: ":", with: "-")
+    }
+
+    /// Fresh per-use (JSONEncoder is not Sendable). Single-line output on
+    /// purpose: the run log is JSONL.
+    static var encoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }
+
+    static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
     }
 }
 
 /// Report persistence in Application Support (append-only; past runs are the
 /// experiment log).
 public enum EvalReportStore {
+    /// `Application Support/ReasoningKit/Reports/<timestamp>-<suffix>.json`.
+    /// The random suffix keeps two saves in the same instant from colliding.
     public static func save(_ report: EvalReport) throws -> URL {
-        throw ReasoningKitError.unimplemented(#function)
+        let dir = try ReasoningKitStorage.directory("Reports")
+        let name = "\(ReasoningKitStorage.timestampComponent())-\(UUID().uuidString.prefix(8)).json"
+        let url = dir.appendingPathComponent(name)
+        try ReasoningKitStorage.encoder.encode(report).write(to: url, options: .atomic)
+        return url
     }
 
+    /// All persisted reports, sorted by filename — chronological, since names
+    /// lead with a fixed-width timestamp.
     public static func listReports() throws -> [URL] {
-        throw ReasoningKitError.unimplemented(#function)
+        let dir = try ReasoningKitStorage.directory("Reports")
+        return try FileManager.default
+            .contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
     public static func load(from url: URL) throws -> EvalReport {
-        throw ReasoningKitError.unimplemented(#function)
+        try ReasoningKitStorage.decoder.decode(EvalReport.self, from: Data(contentsOf: url))
     }
 }

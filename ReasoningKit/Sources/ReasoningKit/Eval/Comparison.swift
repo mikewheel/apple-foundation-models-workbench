@@ -594,7 +594,10 @@ public enum ComparisonStore {
     public static func save(_ run: ComparisonRun) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        // Dates encode as Double timeIntervalSinceReferenceDate (the default
+        // strategy): unlike .iso8601 it preserves sub-second precision, so a
+        // saved run round-trips losslessly (startedAt/finishedAt come from
+        // Date() and carry microseconds).
         encoder.outputFormatting = [.sortedKeys]
         let url = directory.appendingPathComponent("\(run.id.uuidString).json")
         try encoder.encode(run).write(to: url, options: .atomic)
@@ -604,7 +607,7 @@ public enum ComparisonStore {
     /// All saved runs, newest first.
     public static func loadAll() -> [ComparisonRun] {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        // Matches the encoder: default (deferredToDate) strategy, lossless.
         let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return urls
             .filter { $0.pathExtension == "json" }

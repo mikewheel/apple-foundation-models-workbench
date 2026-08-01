@@ -39,13 +39,36 @@ public actor RunLogger {
 
     public init() {}
 
-    /// Appends an entry; returns the log file URL.
+    /// Appends an entry as one JSON object per line to
+    /// `Application Support/ReasoningKit/runlog.jsonl` (created on first
+    /// write); returns the log file URL.
     @discardableResult
     public func log(_ entry: RunLogEntry) throws -> URL {
-        throw ReasoningKitError.unimplemented("RunLogger.log")
+        let url = try ReasoningKitStorage.directory()
+            .appendingPathComponent("runlog.jsonl")
+        var line = try ReasoningKitStorage.encoder.encode(entry)
+        line.append(0x0A) // newline terminator: one object per line
+        if FileManager.default.fileExists(atPath: url.path) {
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: line)
+        } else {
+            try line.write(to: url, options: .atomic)
+        }
+        return url
     }
 
+    /// Convenience: wraps a `GenerationResult` in an entry stamped now.
     public func log(result: GenerationResult, label: String) throws -> URL {
-        throw ReasoningKitError.unimplemented("RunLogger.log(result:)")
+        try log(RunLogEntry(
+            label: label,
+            backend: result.backend,
+            timestamp: Date(),
+            text: result.text,
+            tokenCount: result.tokenCount,
+            wallTime: result.wallTime,
+            tokensPerSecond: result.tokensPerSecond,
+            sampling: result.sampling))
     }
 }

@@ -20,7 +20,57 @@ public struct EvalHarness: Sendable {
         maxNewTokens: Int = 2048,
         cotSuffix: Bool = false
     ) async throws -> EvalReport {
-        throw ReasoningKitError.unimplemented(#function)
+        let startedAt = Date()
+        var rows: [EvalRow] = []
+        rows.reserveCapacity(problems.count)
+
+        for problem in problems {
+            var prompt = PromptTemplates.math(question: problem.problem, variant: promptVariant)
+            if cotSuffix { prompt += PromptTemplates.cotSuffix }
+            let request = GenerationRequest(
+                prompt: prompt, sampling: sampling, maxNewTokens: maxNewTokens)
+
+            let problemStart = Date()
+            do {
+                let result = try await backend.generate(request)
+                let candidate = try AnswerExtraction.extractFinalCandidate(result.text)
+                let correct = try Grader.gradeAnswer(
+                    modelAnswer: candidate, groundTruth: problem.answer)
+                rows.append(EvalRow(
+                    uniqueID: problem.uniqueID,
+                    verdict: correct ? .correct : .incorrect,
+                    extractedAnswer: candidate,
+                    tokenCount: result.tokenCount,
+                    latency: result.wallTime,
+                    responseLength: result.text.count,
+                    truncated: result.finishReason == .maxTokens))
+            } catch {
+                // A per-problem failure is a row, never an aborted run:
+                // refusals get their own verdict (plan §6.5), everything else
+                // is `.error`. Latency is still the real elapsed time.
+                let refused: Bool
+                if case ReasoningKitError.refused = error { refused = true } else { refused = false }
+                rows.append(EvalRow(
+                    uniqueID: problem.uniqueID,
+                    verdict: refused ? .refused : .error,
+                    extractedAnswer: "",
+                    tokenCount: nil,
+                    latency: Date().timeIntervalSince(problemStart),
+                    responseLength: 0,
+                    truncated: false))
+            }
+        }
+
+        let report = try EvalReport.build(
+            backend: backend.id,
+            promptVariant: promptVariant,
+            sampling: sampling,
+            dataset: dataset,
+            rows: rows,
+            startedAt: startedAt,
+            finishedAt: Date())
+        _ = try EvalReportStore.save(report)
+        return report
     }
 }
 
@@ -55,6 +105,33 @@ public enum ABEvalHarness {
         sampling: SamplingSpec = .greedy,
         maxNewTokens: Int = 2048
     ) async throws -> ABComparisonReport {
-        throw ReasoningKitError.unimplemented(#function)
+        let harness = EvalHarness()
+        // Sequential on purpose: never two sessions hot at once (plan §6.4).
+        let baseline = try await harness.run(
+            backend: base, problems: problems, dataset: dataset,
+            promptVariant: promptVariant, sampling: sampling, maxNewTokens: maxNewTokens)
+        let candidateReport = try await harness.run(
+            backend: candidate, problems: problems, dataset: dataset,
+            promptVariant: promptVariant, sampling: sampling, maxNewTokens: maxNewTokens)
+
+        var verdictDeltas: [String] = []
+        var anyDifference = false
+        // Rows are positional: both runs iterate `problems` in order.
+        for (b, c) in zip(baseline.rows, candidateReport.rows) {
+            if b.verdict != c.verdict { verdictDeltas.append(b.uniqueID) }
+            // "Behavioral" compares what is observable through text — verdict,
+            // extracted answer, response length, truncation — never latency.
+            if b.verdict != c.verdict
+                || b.extractedAnswer != c.extractedAnswer
+                || b.responseLength != c.responseLength
+                || b.truncated != c.truncated {
+                anyDifference = true
+            }
+        }
+        return ABComparisonReport(
+            baseline: baseline,
+            candidate: candidateReport,
+            verdictDeltas: verdictDeltas,
+            anyBehavioralDifference: anyDifference)
     }
 }

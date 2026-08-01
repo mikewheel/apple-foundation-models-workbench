@@ -32,21 +32,30 @@ public struct MathProblem: Sendable, Codable, Equatable, Identifiable {
 /// bundled resources are the defaults.
 public enum MathDataset {
     /// Loads and schema-validates a JSON array of problems from any URL.
+    /// Decoding is the schema check: a record missing any field throws.
     public static func load(from url: URL) throws -> [MathProblem] {
-        throw ReasoningKitError.unimplemented(#function)
+        let data = try Data(contentsOf: url)
+        return try JSONDecoder().decode([MathProblem].self, from: data)
     }
 
     /// The bundled 500-problem MATH-500 test set. Throws
-    /// `.resourceMissing("math500_test.json")` until the dataset is bundled
-    /// as a package resource (see tools/record_fixtures.py).
+    /// `.resourceMissing("math500_test.json")` only if the package resource
+    /// is genuinely absent (see tools/record_fixtures.py).
     public static func math500() throws -> [MathProblem] {
-        throw ReasoningKitError.resourceMissing("math500_test.json — bundle it as a ReasoningKit resource; see tools/record_fixtures.py")
+        try loadBundled("math500_test")
     }
 
     /// The 25-problem dev subset, stratified 5 per level 1–5 with fixed
     /// unique_ids (plan §3). All on-device accuracy work defaults to this;
     /// full MATH-500 runs are `.heavy` overnight jobs.
     public static func dev25() throws -> [MathProblem] {
-        throw ReasoningKitError.resourceMissing("dev25.json — bundle it as a ReasoningKit resource; see tools/record_fixtures.py")
+        try loadBundled("dev25")
+    }
+
+    private static func loadBundled(_ name: String) throws -> [MathProblem] {
+        guard let url = Bundle.module.url(forResource: name, withExtension: "json") else {
+            throw ReasoningKitError.resourceMissing("\(name).json — bundle it as a ReasoningKit resource; see tools/record_fixtures.py")
+        }
+        return try load(from: url)
     }
 }

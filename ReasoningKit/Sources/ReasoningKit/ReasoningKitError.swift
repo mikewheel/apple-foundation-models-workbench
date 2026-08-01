@@ -20,6 +20,11 @@ public enum ReasoningKitError: Error, Equatable, CustomStringConvertible {
     /// available on this OS / device).
     case backendUnavailable(BackendID, reason: String)
 
+    /// The system model declined the request (guardrail / refusal). A refusal
+    /// is its own category, never folded into "wrong" (plan §6.5) — the eval
+    /// harness maps this to `Verdict.refused`.
+    case refused(String)
+
     public var description: String {
         switch self {
         case .unimplemented(let symbol):
@@ -30,6 +35,8 @@ public enum ReasoningKitError: Error, Equatable, CustomStringConvertible {
             return "ReasoningKit: invalid input — \(why)"
         case .backendUnavailable(let id, let reason):
             return "ReasoningKit: backend \(id.rawValue) unavailable — \(reason)"
+        case .refused(let why):
+            return "ReasoningKit: the model declined the request — \(why)"
         }
     }
 }
