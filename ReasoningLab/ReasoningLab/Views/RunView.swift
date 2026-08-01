@@ -15,7 +15,11 @@ struct RunView: View {
                     content(progress)
                 } else {
                     // Brief moment between the last row and the results push.
-                    ProgressView("Finishing up…")
+                    VStack(spacing: 16) {
+                        ProgressView("Finishing up…")
+                        Button("Close") { model.showRunSheet = false }
+                            .buttonStyle(.bordered)
+                    }
                 }
             }
             .navigationTitle("Running")
@@ -29,7 +33,11 @@ struct RunView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Stop", role: .destructive) { confirmStop = true }
+                    if model.isStopping {
+                        Button("Force stop", role: .destructive) { model.forceStopRun() }
+                    } else {
+                        Button("Stop", role: .destructive) { confirmStop = true }
+                    }
                 }
             }
             .confirmationDialog(
@@ -80,6 +88,10 @@ struct RunView: View {
                     }
                 }
 
+                if model.isStopping {
+                    StoppingBanner()
+                }
+
                 if let row = progress.latestRow {
                     LatestRowCard(row: row)
                 }
@@ -126,6 +138,35 @@ struct ScoreTile: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 16)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// Shown after Stop is requested: the engine finishes the problem in flight
+/// before it can wrap up, which with self-consistency means several more
+/// model calls. Without this the screen just looks frozen.
+struct StoppingBanner: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Stopping…").fontWeight(.semibold)
+            }
+            Text("Finishing the problem in flight so its result isn't half-graded. That can take a minute when several samples are in play.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button(role: .destructive) {
+                model.forceStopRun()
+            } label: {
+                Label("Stop now and keep what's graded", systemImage: "xmark.circle.fill")
+                    .font(.footnote.weight(.medium))
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 

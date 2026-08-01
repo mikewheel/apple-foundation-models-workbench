@@ -115,6 +115,9 @@ public struct ComparisonRow: Codable, Sendable, Equatable, Identifiable {
     /// Short trace of what the pipeline did ("vote 3–2 for 14/3", "revision
     /// accepted"), shown in the detail screen.
     public var enhancedTrace: [String]
+    /// Model calls this problem cost across both arms. Optional so runs
+    /// recorded before this field existed still decode.
+    public var modelCalls: Int?
 
     public var id: String { uniqueID }
 
@@ -124,7 +127,8 @@ public struct ComparisonRow: Codable, Sendable, Equatable, Identifiable {
         enhanced: EvalRow,
         baselineText: String,
         enhancedText: String,
-        enhancedTrace: [String]
+        enhancedTrace: [String],
+        modelCalls: Int? = nil
     ) {
         self.uniqueID = uniqueID
         self.baseline = baseline
@@ -132,6 +136,7 @@ public struct ComparisonRow: Codable, Sendable, Equatable, Identifiable {
         self.baselineText = baselineText
         self.enhancedText = enhancedText
         self.enhancedTrace = enhancedTrace
+        self.modelCalls = modelCalls
     }
 }
 
@@ -326,7 +331,8 @@ public struct ComparisonEngine: Sendable {
                 enhanced: enhancedOutcome.row,
                 baselineText: baselineOutcome.text,
                 enhancedText: enhancedOutcome.text,
-                enhancedTrace: enhancedOutcome.trace)
+                enhancedTrace: enhancedOutcome.trace,
+                modelCalls: baselineOutcome.calls + enhancedOutcome.calls)
             rows.append(row)
             if row.baseline.verdict == .correct { baselineCorrect += 1 }
             if row.enhanced.verdict == .correct { enhancedCorrect += 1 }

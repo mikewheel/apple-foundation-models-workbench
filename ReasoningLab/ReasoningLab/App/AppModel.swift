@@ -87,8 +87,19 @@ final class AppModel {
     /// Set when a run finishes so the home screen can push straight into the
     /// results; cleared once consumed.
     var lastFinishedRunID: UUID?
+    /// A graceful stop has been requested and we're waiting for the problem
+    /// in flight. With self-consistency that can be a minute or more, so the
+    /// UI says so rather than looking frozen.
+    private(set) var isStopping = false
     private var runTask: Task<Void, Never>?
     private var stopper: RunStopper?
+
+    // Enough state to persist a partial run if the graceful stop is forced.
+    private var accumulatedRows: [ComparisonRow] = []
+    private var runStartedAt = Date.now
+    private var runDataset = ""
+    private var runConfig = TechniqueConfig()
+    private var runBatteryStart: Double?
 
     var isRunning: Bool {
         if case .running = runState { return true }
@@ -132,6 +143,12 @@ final class AppModel {
         savedRuns = ComparisonStore.loadAll()
     }
 
+    /// Size of the dataset the in-flight run targeted, when it's still known.
+    private var totalProblemsForCurrentRun: Int? {
+        if case .running(let progress) = runState, progress.total > 0 { return progress.total }
+        return nil
+    }
+
     // MARK: - Driving a run
 
     func startRun() {
@@ -144,12 +161,20 @@ final class AppModel {
             return
         }
 
-        let engine = ComparisonEngine(generator: AppleFMBackend(), probe: DeviceMetricsProbe())
+        let probe = DeviceMetricsProbe()
+        let engine = ComparisonEngine(generator: AppleFMBackend(), probe: probe)
         let stopper = RunStopper()
         self.stopper = stopper
         var progress = RunProgress(total: problems.count, startedAt: .now)
         runState = .running(progress)
         showRunSheet = true
+        isStopping = false
+        accumulatedRows = []
+        runStartedAt = .now
+        runDataset = dataset.rawValue
+        runConfig = config
+        runBatteryStart = nil
+        Task { [weak self] in self?.runBatteryStart = await probe.batteryLevel() }
         UIApplication.shared.isIdleTimerDisabled = true
 
         let config = self.config
@@ -170,6 +195,7 @@ final class AppModel {
                         progress.total = total
                         self.runState = .running(progress)
                     case .row(_, let row, let baseline, let enhanced):
+                        self.accumulatedRows.append(row)
                         progress.completed += 1
                         progress.baselineCorrect = baseline
                         progress.enhancedCorrect = enhanced
@@ -178,6 +204,7 @@ final class AppModel {
                     case .finished(let run):
                         try? ComparisonStore.save(run)
                         self.refreshSavedRuns()
+                        self.isStopping = false
                         self.runState = .idle
                         self.showRunSheet = false
                         self.lastFinishedRunID = run.id
@@ -185,6 +212,7 @@ final class AppModel {
                 }
             } catch {
                 await MainActor.run {
+                    self?.isStopping = false
                     self?.runState = .failed(error.localizedDescription)
                     self?.showRunSheet = false
                 }
@@ -192,11 +220,57 @@ final class AppModel {
         }
     }
 
-    /// Graceful stop: the in-flight problem finishes, the partial run is
-    /// saved and shown like any completed run (marked interrupted).
+    /// Graceful stop: the engine checks the stop flag between problems, so
+    /// the one in flight finishes first — with self-consistency that can take
+    /// a minute or more. The partial run is then saved and opened like any
+    /// completed run (marked interrupted).
     func stopRun() {
+        guard isRunning, !isStopping else { return }
+        isStopping = true
         let stopper = self.stopper
         Task { await stopper?.stop() }
+    }
+
+    /// Escape hatch: abandon the problem in flight immediately. Everything
+    /// graded so far is still saved and opened, so the work isn't lost — only
+    /// the partial problem is discarded.
+    func forceStopRun() {
+        let total = totalProblemsForCurrentRun
+        runTask?.cancel()
+        runTask = nil
+        stopper = nil
+        isStopping = false
+        UIApplication.shared.isIdleTimerDisabled = false
+        runState = .idle
+        showRunSheet = false
+
+        guard !accumulatedRows.isEmpty else { return }
+        let rows = accumulatedRows
+        let wallTime = Date.now.timeIntervalSince(runStartedAt)
+        let characters = rows.reduce(0) { $0 + $1.baseline.responseLength + $1.enhanced.responseLength }
+        // Per-row call counts are exact; sum only what was recorded.
+        let calls = rows.compactMap(\.modelCalls).reduce(0, +)
+        let run = ComparisonRun(
+            id: UUID(),
+            dataset: runDataset,
+            config: runConfig,
+            startedAt: runStartedAt,
+            finishedAt: .now,
+            rows: rows,
+            totalProblems: total ?? rows.count,
+            interrupted: true,
+            metrics: RunMetrics(
+                wallTime: wallTime,
+                totalResponseCharacters: characters,
+                charactersPerSecond: wallTime > 0 ? Double(characters) / wallTime : 0,
+                modelCalls: calls,
+                batteryStart: runBatteryStart,
+                batteryEnd: nil,
+                peakThermalState: ProcessInfo.processInfo.thermalState == .nominal ? "nominal" : "fair"))
+        try? ComparisonStore.save(run)
+        refreshSavedRuns()
+        accumulatedRows = []
+        lastFinishedRunID = run.id
     }
 
     func dismissRunResult() {
