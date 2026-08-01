@@ -571,19 +571,47 @@ public struct ComparisonEngine: Sendable {
     private func errorOutcome(
         problem: MathProblem, error: Error, since start: ContinuousClock.Instant, calls: Int
     ) -> ArmOutcome {
-        let refused: Bool
-        if case ReasoningKitError.refused = error { refused = true } else { refused = false }
+        let failure = Self.describe(failure: error)
         return ArmOutcome(
             row: EvalRow(
                 uniqueID: problem.uniqueID,
-                verdict: refused ? .refused : .error,
+                verdict: failure.verdict,
                 extractedAnswer: "",
                 tokenCount: nil,
                 latency: Self.seconds(since: start),
                 responseLength: 0),
-            text: refused ? "(the model declined to answer)" : "(error: \(error.localizedDescription))",
-            trace: [refused ? "model refused" : "error: \(error.localizedDescription)"],
+            text: failure.text,
+            trace: [failure.note],
             calls: calls)
+    }
+
+    /// The verdict stays coarse — `.refused` or `.error`, the two categories
+    /// persisted reports already decode — while the row text and trace carry
+    /// the distinction that matters when reading a spoiled batch: a rate limit
+    /// that outlasted the backend's retries and a context overflow are both
+    /// the harness's problem, not the model's, and must not read as one more
+    /// anonymous failure.
+    private static func describe(failure error: Error) -> (verdict: Verdict, text: String, note: String) {
+        guard let kitError = error as? ReasoningKitError else {
+            return (.error, "(error: \(error.localizedDescription))",
+                    "error: \(error.localizedDescription)")
+        }
+        switch kitError {
+        case .refused:
+            return (.refused, "(the model declined to answer)", "model refused")
+        case .rateLimited(let resetDate):
+            let hint = resetDate.map { " — limit resets \($0)" } ?? ""
+            return (.error,
+                    "(rate limited: the system model throttled this run\(hint))",
+                    "error: rate limited, retries exhausted\(hint)")
+        case .contextOverflow(let detail):
+            return (.error,
+                    "(context overflow: \(detail))",
+                    "error: context window exceeded — \(detail)")
+        default:
+            return (.error, "(error: \(error.localizedDescription))",
+                    "error: \(error.localizedDescription)")
+        }
     }
 
     private static func seconds(since start: ContinuousClock.Instant) -> TimeInterval {

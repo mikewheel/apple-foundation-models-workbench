@@ -25,6 +25,19 @@ public enum ReasoningKitError: Error, Equatable, CustomStringConvertible {
     /// harness maps this to `Verdict.refused`.
     case refused(String)
 
+    /// The system model throttled us and the backend's bounded retries did not
+    /// outlast it. Unattended batches of hundreds of calls are exactly the
+    /// shape of workload that hits this, so it gets its own category rather
+    /// than dissolving into a generic error in the run log. `resetDate` is the
+    /// framework's hint for when the window reopens (nil on iOS/macOS 26,
+    /// whose API carries no hint).
+    case rateLimited(resetDate: Date?)
+
+    /// Prompt plus requested response cap exceeded the model's 4,096-token
+    /// context window. A configuration problem — the run is measuring the
+    /// budget, not the model — so it must not read like a model failure.
+    case contextOverflow(String)
+
     public var description: String {
         switch self {
         case .unimplemented(let symbol):
@@ -37,6 +50,11 @@ public enum ReasoningKitError: Error, Equatable, CustomStringConvertible {
             return "ReasoningKit: backend \(id.rawValue) unavailable — \(reason)"
         case .refused(let why):
             return "ReasoningKit: the model declined the request — \(why)"
+        case .rateLimited(let resetDate):
+            let hint = resetDate.map { " (limit resets \($0))" } ?? ""
+            return "ReasoningKit: the system model rate-limited the request and retries were exhausted\(hint)"
+        case .contextOverflow(let detail):
+            return "ReasoningKit: context window exceeded — \(detail)"
         }
     }
 }
