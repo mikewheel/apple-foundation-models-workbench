@@ -29,16 +29,69 @@ public enum AnswerExtraction {
     /// The book's `RE_NUMBER` pattern, verbatim.
     public static let numberPattern = #"-?(?:\d+/\d+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"#
 
+    /// Constant pattern transcribed from the book; cannot fail to compile.
+    private static let numberRegex = try! NSRegularExpression(pattern: numberPattern)
+
     public static func extractFinalCandidate(
         _ text: String,
         fallback: ExtractionFallback = .numberThenFull
     ) throws -> String {
-        throw ReasoningKitError.unimplemented(#function)
+        guard !text.isEmpty else { return "" }
+
+        // Book: `get_last_boxed(text.strip())` then `if boxed:` — the truthy
+        // test is on the RAW content, so `\boxed{}` falls through to the
+        // fallback while `\boxed{ }` yields "" without falling through.
+        let boxed = try lastBoxed(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let boxed, !boxed.isEmpty {
+            return boxed
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "$ "))
+        }
+
+        switch fallback {
+        case .numberThenFull, .numberOnly:
+            // Fallback scans the ORIGINAL (unstripped) text, last match wins;
+            // full-text fallback likewise returns the original text.
+            let range = NSRange(text.startIndex..., in: text)
+            if let last = numberRegex.matches(in: text, range: range).last {
+                return (text as NSString).substring(with: last.range)
+            }
+            return fallback == .numberThenFull ? text : ""
+        case .none:
+            return ""
+        }
     }
 
     /// Book Listing 3.4 `get_last_boxed`: content of the last `\boxed{…}`,
     /// or nil when absent/malformed.
     public static func lastBoxed(_ text: String) throws -> String? {
-        throw ReasoningKitError.unimplemented(#function)
+        // rfind: only the LAST `\boxed` is considered — if it is malformed,
+        // earlier well-formed boxes are NOT retried (book behavior).
+        guard let marker = text.range(of: "\\boxed", options: .backwards) else {
+            return nil
+        }
+
+        // Skip any whitespace after `\boxed`, then require `{`.
+        var idx = marker.upperBound
+        while idx < text.endIndex, text[idx].isWhitespace {
+            idx = text.index(after: idx)
+        }
+        guard idx < text.endIndex, text[idx] == "{" else { return nil }
+
+        // Depth-counted brace parse; unbalanced → no box.
+        idx = text.index(after: idx)
+        let contentStart = idx
+        var depth = 1
+        while idx < text.endIndex, depth > 0 {
+            switch text[idx] {
+            case "{": depth += 1
+            case "}": depth -= 1
+            default: break
+            }
+            idx = text.index(after: idx)
+        }
+        guard depth == 0 else { return nil }
+
+        return String(text[contentStart..<text.index(before: idx)])
     }
 }
