@@ -28,7 +28,7 @@ public enum ReasoningKitError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .unimplemented(let symbol):
-            return "ReasoningKit: \(symbol) is not implemented yet (red by design — see REASONING_MODEL_TDD_PLAN.md)."
+            return "ReasoningKit: \(symbol) is not implemented yet (red by design)."
         case .resourceMissing(let name):
             return "ReasoningKit: missing bundled resource \(name)."
         case .invalidInput(let why):

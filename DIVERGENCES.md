@@ -39,8 +39,13 @@ by `registryDeclaresHonestCapabilities`. Requesting one must throw
 exposes any of them, those two tests are where it shows up.
 
 The removed work is not lost — it is in this branch's history, in the commits
-titled "Narrow scope: …". `REASONING_MODEL_TDD_PLAN.md` retains the full
-two-track design if the open-weights track is ever revived.
+titled "Narrow scope: …". The original planning document (with the full
+two-track design, per-chapter test specs, and the R1–R6 operating rules) is
+retired but retrievable:
+
+    git show 69d5b08:REASONING_MODEL_TDD_PLAN.md
+
+Code comments citing "plan §…" or "R5"/"R6" refer to that document.
 
 ## D-001 — Self-consistency vote key (ch. 4)
 

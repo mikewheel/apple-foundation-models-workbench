@@ -8,9 +8,9 @@ import FoundationModels
 /// Chapter 1 — Understanding reasoning models (book pp. 1–17).
 ///
 /// The book's chapter 1 is conceptual (reasoning = intermediate steps before
-/// the final answer; the three improvement families). Per the plan amendment
-/// (REASONING_MODEL_TDD_PLAN.md §4, Chapter 1), it becomes *environment
-/// bring-up* here: prove the model exists, is reachable, and answers — and
+/// the final answer; the three improvement families). Per the project plan's
+/// chapter-1 amendment (the retired planning doc; see DIVERGENCES.md for how
+/// to retrieve it), it becomes *environment bring-up* here: prove the model exists, is reachable, and answers — and
 /// encode what it will and will not expose as an executable capability
 /// registry, so later chapters fail loudly rather than quietly substituting
 /// something weaker.

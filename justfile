@@ -46,7 +46,7 @@ lab-sim DEVICE="iPhone 17 Pro" CONFIG="Debug":
 lab-flash CONFIG="Release":
     FLASH_SCHEME=ReasoningLab FLASH_PROJ=ReasoningLab/ReasoningLab.xcodeproj FLASH_DERIVED=ReasoningLab/build tools/flash.sh {{CONFIG}}
 
-# --- ReasoningKit (book-adaptation package; see REASONING_MODEL_TDD_PLAN.md) ---
+# --- ReasoningKit (the book-adaptation Swift package) ---
 # These run on the Mac with the default toolchain (Xcode 26+); device runs go
 # through Xcode with the plans in ReasoningKit/TestPlans/.
 
