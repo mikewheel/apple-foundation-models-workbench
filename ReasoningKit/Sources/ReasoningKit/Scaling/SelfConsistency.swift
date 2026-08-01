@@ -1,7 +1,9 @@
 import Foundation
 
-/// Tie handling for the majority vote.
-public enum Tiebreak: Sendable, Equatable {
+/// Tie handling for the majority vote. String-raw so Codable comes from the
+/// stdlib's RawRepresentable witnesses (Comparison.swift declares the
+/// conformance; house style per ScorerKind/PromptVariant).
+public enum Tiebreak: String, Sendable, Equatable {
     /// Book default (`self_consistency_vote`): a tie among the most frequent
     /// answers → no answer (nil winner).
     case none
@@ -29,13 +31,40 @@ public enum MajorityVote {
     /// raw extracted strings; we vote on `normalize(extract(answer))` so
     /// `14/3` and `\frac{14}{3}` pool together — a deliberate, logged
     /// divergence that strictly reduces spurious ties (see DIVERGENCES.md).
+    ///
+    /// The extract step here takes a `\boxed{…}` when present but never runs
+    /// the bare-number fallback: the input is an answer candidate (typically
+    /// already through `extractFinalCandidate`), and re-running that fallback
+    /// would shred LaTeX fractions (`\frac{14}{3}` → `3`) — defeating the
+    /// pooling this key exists for.
     public static func voteKey(_ rawAnswer: String) throws -> String {
-        throw ReasoningKitError.unimplemented(#function)
+        let candidate = try AnswerExtraction.lastBoxed(rawAnswer) ?? rawAnswer
+        return try Normalization.normalizeText(candidate)
     }
 
     /// Majority vote over pre-computed vote keys, in sample order.
     public static func winner(_ keys: [String], tiebreak: Tiebreak = .none) throws -> VoteOutcome {
-        throw ReasoningKitError.unimplemented(#function)
+        var counts: [String: Int] = [:]
+        var firstIndex: [String: Int] = [:]
+        for (i, key) in keys.enumerated() {
+            counts[key, default: 0] += 1
+            if firstIndex[key] == nil { firstIndex[key] = i }
+        }
+        guard let topCount = counts.values.max() else {
+            return VoteOutcome(winner: nil, counts: [:])
+        }
+        let leaders = counts.filter { $0.value == topCount }.keys
+        if leaders.count == 1 {
+            return VoteOutcome(winner: leaders.first, counts: counts)
+        }
+        switch tiebreak {
+        case .none:
+            // Book `self_consistency_vote`: tie among the most frequent → nil.
+            return VoteOutcome(winner: nil, counts: counts)
+        case .firstAppearance:
+            let winner = leaders.min { firstIndex[$0]! < firstIndex[$1]! }
+            return VoteOutcome(winner: winner, counts: counts)
+        }
     }
 }
 
@@ -115,24 +144,87 @@ public struct SelfConsistencyRunner: Sendable {
 
     /// `tiebreakScorer` (Exercise 5.1): when the vote ties and a scorer
     /// is provided, the tie among tied keys resolves by best score instead of
-    /// the configured `Tiebreak`.
+    /// the configured `Tiebreak`. Each tied key is scored once, on the FULL
+    /// text of its first sample, in first-appearance order.
     public func run(
         question: String,
         generator: any TextGenerator,
         tiebreakScorer: (any AnswerScorer)? = nil
     ) async throws -> SelfConsistencyResult {
-        throw ReasoningKitError.unimplemented(#function)
+        let prompt = PromptTemplates.mathBoxed(question: question)
+        var samples: [SelfConsistencySample] = []
+        var counts: [String: Int] = [:]
+
+        for i in 0..<config.k {
+            // Book seed rule (Listing 4.17): seed + i + 1, per sample.
+            let seed = config.baseSeed + UInt64(i) + 1
+            let result = try await generator.generate(GenerationRequest(
+                prompt: prompt,
+                sampling: .sampled(temperature: config.temperature, topP: config.topP, seed: seed),
+                maxNewTokens: config.maxNewTokens))
+
+            let extracted = try AnswerExtraction.extractFinalCandidate(result.text)
+            let key = try MajorityVote.voteKey(extracted)
+            samples.append(SelfConsistencySample(
+                text: result.text, extracted: extracted, voteKey: key, seed: seed))
+            counts[key, default: 0] += 1
+
+            // Exercise 4.4: a strict majority (> k/2) is unassailable — the
+            // remaining samples cannot change the winner.
+            if config.earlyStopOnMajority, counts[key]! * 2 > config.k {
+                break
+            }
+        }
+
+        let keys = samples.map(\.voteKey)
+        let outcome = try MajorityVote.winner(keys, tiebreak: config.tiebreak)
+        var winner = outcome.winner
+
+        // Exercise 5.1: a scorer, when provided, outranks the configured
+        // Tiebreak on genuine vote ties.
+        if let scorer = tiebreakScorer {
+            let topCount = counts.values.max() ?? 0
+            var seen = Set<String>()
+            let tiedKeys = keys.filter { seen.insert($0).inserted && counts[$0] == topCount }
+            if tiedKeys.count > 1 {
+                var best: (key: String, score: Double)? = nil
+                for key in tiedKeys {
+                    guard let sample = samples.first(where: { $0.voteKey == key }) else { continue }
+                    let score = try await scorer.score(question: question, answer: sample.text)
+                    if best == nil || score > best!.score {
+                        best = (key, score)
+                    }
+                }
+                winner = best?.key ?? winner
+            }
+        }
+
+        return SelfConsistencyResult(
+            samples: samples,
+            counts: counts,
+            winner: winner,
+            generationsRequested: samples.count)
     }
 }
 
 /// Exercise 5.2: generate N candidates, return the one with the highest score
-/// under the given scorer.
+/// under the given scorer. Score ties keep the earliest candidate.
 public enum BestOfN {
     public static func select(
         candidates: [String],
         question: String,
         scorer: any AnswerScorer
     ) async throws -> (index: Int, score: Double) {
-        throw ReasoningKitError.unimplemented(#function)
+        guard !candidates.isEmpty else {
+            throw ReasoningKitError.invalidInput("BestOfN.select requires at least one candidate")
+        }
+        var best = (index: 0, score: try await scorer.score(question: question, answer: candidates[0]))
+        for (i, candidate) in candidates.enumerated().dropFirst() {
+            let score = try await scorer.score(question: question, answer: candidate)
+            if score > best.score {
+                best = (i, score)
+            }
+        }
+        return best
     }
 }
