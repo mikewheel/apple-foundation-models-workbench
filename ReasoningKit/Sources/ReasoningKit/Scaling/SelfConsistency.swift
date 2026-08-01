@@ -45,8 +45,8 @@ public struct SelfConsistencySample: Sendable, Equatable {
     public var extracted: String
     public var voteKey: String
     /// The seed actually used for this sample (book rule: `seed + i + 1`,
-    /// Listing 4.17 — re-runnable rounds). On Track A the test verifies
-    /// distinct seeds were genuinely passed to the API.
+    /// Listing 4.17 — re-runnable rounds). The tests verify distinct seeds
+    /// were genuinely passed through to the API.
     public var seed: UInt64?
 
     public init(text: String, extracted: String, voteKey: String, seed: UInt64?) {
@@ -104,8 +104,8 @@ public struct SelfConsistencyConfig: Sendable, Equatable {
     }
 }
 
-/// Sample k answers, extract, vote. Same procedure on both tracks; only the
-/// ownership of the sampling mechanism differs (ch. 4 amendment).
+/// Sample k answers, extract, vote (book §4.6). The procedure is entirely
+/// ours; only the sampling mechanism underneath is Apple's.
 public struct SelfConsistencyRunner: Sendable {
     public var config: SelfConsistencyConfig
 
@@ -113,7 +113,7 @@ public struct SelfConsistencyRunner: Sendable {
         self.config = config
     }
 
-    /// `tiebreakScorer` (Exercises 5.1/5.3): when the vote ties and a scorer
+    /// `tiebreakScorer` (Exercise 5.1): when the vote ties and a scorer
     /// is provided, the tie among tied keys resolves by best score instead of
     /// the configured `Tiebreak`.
     public func run(
@@ -125,8 +125,8 @@ public struct SelfConsistencyRunner: Sendable {
     }
 }
 
-/// Exercises 5.2/5.4: generate N candidates, return the one with the highest
-/// score under the given scorer.
+/// Exercise 5.2: generate N candidates, return the one with the highest score
+/// under the given scorer.
 public enum BestOfN {
     public static func select(
         candidates: [String],

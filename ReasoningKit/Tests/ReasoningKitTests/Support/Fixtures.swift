@@ -2,10 +2,15 @@ import Foundation
 import Testing
 import ReasoningKit
 
-/// Loader for the JSON goldens recorded on the Mac by
-/// `tools/record_fixtures.py` (plan §3). `.parity` tests gate on
-/// `Fixtures.exists(...)` so an unrecorded fixture is a clean skip naming the
-/// recording command, never a confusing failure.
+/// Loader for the JSON goldens recorded by `tools/record_fixtures.py`
+/// (plan §3). `.parity` tests gate on `Fixtures.exists(...)` so an unrecorded
+/// fixture is a clean skip naming the recording command, never a confusing
+/// failure.
+///
+/// One golden remains in this scope: `verifier_corpus.json`, which pins the
+/// Swift grader against the book's Python `grade_answer`. It needs no model —
+/// it is text in, verdict out — so parity with the book stays available even
+/// though the book's model does not.
 enum Fixtures {
     static let recordingHint = "Record it with `uv run tools/record_fixtures.py` on the Mac, then re-run."
 
@@ -45,27 +50,7 @@ enum Fixtures {
     }
 }
 
-// MARK: - Fixture schemas (plan §3)
-
-/// tokenizer_cases.json: exact token IDs from the book's Qwen3Tokenizer.
-struct TokenizerCaseFixture: Codable {
-    var text: String
-    /// "base" or "reasoning"
-    var variant: String
-    var ids: [Int]
-}
-
-/// greedy_golden_qwen3base.json: prompt → first 32 greedy token IDs from the
-/// exported artifact on the Mac (never the PyTorch bf16 model — plan §6.1).
-struct GreedyGoldenFixture: Codable {
-    var prompt: String
-    var tokenIDs: [Int]
-
-    enum CodingKeys: String, CodingKey {
-        case prompt
-        case tokenIDs = "token_ids"
-    }
-}
+// MARK: - Fixture schema (plan §3)
 
 /// verifier_corpus.json: (model_answer, ground_truth, verdict) triples where
 /// verdict is the book's grade_answer output.

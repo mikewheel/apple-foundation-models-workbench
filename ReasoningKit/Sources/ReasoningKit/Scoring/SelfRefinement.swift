@@ -59,8 +59,8 @@ public struct SelfRefinementRunner: Sendable {
         self.config = config
     }
 
-    /// `scorer` is injected (mock-friendly); the Track A runner defaults to
-    /// the heuristic scorer upstream because `.logprob` is capability-gated.
+    /// `scorer` is injected (mock-friendly); callers use the heuristic
+    /// scorer because `.logprob` is capability-gated and throws here.
     public func run(
         question: String,
         generator: any TextGenerator,

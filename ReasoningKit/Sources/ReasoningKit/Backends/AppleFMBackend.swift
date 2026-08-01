@@ -3,9 +3,9 @@ import Foundation
 import FoundationModels
 #endif
 
-/// Track A: Apple's built-in on-device model behind the Foundation Models
-/// framework. This is the existing demo app's single-turn call, refactored to
-/// the `TextGenerator` protocol (ch. 1 amendment — first test to go green).
+/// Apple's built-in on-device model behind the Foundation Models framework —
+/// the one backend in this project. Originally the demo app's single-turn
+/// call, refactored to the `TextGenerator` protocol (ch. 1 amendment).
 ///
 /// What this backend can never do is as load-bearing as what it can: no
 /// logits, no logprobs, no token IDs, no weight swaps. `BackendRegistry`
@@ -64,7 +64,7 @@ public struct AppleFMBackend: TextGenerator {
         let wallTime = Date().timeIntervalSince(start)
         return GenerationResult(
             text: response.content,
-            tokenCount: nil, // Track A hides tokens; nil is the honest value.
+            tokenCount: nil, // The API hides tokens; nil is the honest value.
             wallTime: wallTime,
             tokensPerSecond: nil,
             sampling: req.sampling,
@@ -88,10 +88,8 @@ public struct AppleFMBackend: TextGenerator {
                     for try await snapshot in session.streamResponse(to: req.prompt, options: options) {
                         let text = snapshot.content
                         // Snapshots are cumulative; emit only the new suffix.
-                        // Track A has no token IDs, so events are text deltas.
                         if text.count > cumulative.count {
-                            let delta = String(text.dropFirst(cumulative.count))
-                            continuation.yield(.token(id: nil, text: delta))
+                            continuation.yield(.delta(String(text.dropFirst(cumulative.count))))
                         }
                         cumulative = text
                     }
@@ -121,9 +119,8 @@ public struct AppleFMBackend: TextGenerator {
     #if canImport(FoundationModels)
     /// Maps our `SamplingSpec` onto `GenerationOptions`. The knobs exist
     /// (greedy / temperature / top-p threshold / seed) but their internals are
-    /// hidden — plan ch. 4: identical *procedure*, different *ownership of the
-    /// mechanism*. Apple's top-p semantics (e.g. the boundary-token rule) can
-    /// only be characterized behaviorally, never verified from outside.
+    /// hidden: the book's §4.5 nucleus rule (is the boundary token included?)
+    /// cannot be verified from outside — only characterized behaviorally.
     static func generationOptions(for req: GenerationRequest) -> GenerationOptions {
         switch req.sampling.mode {
         case .greedy:

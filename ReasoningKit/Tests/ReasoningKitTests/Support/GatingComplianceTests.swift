@@ -29,7 +29,9 @@ struct GatingComplianceTests {
             .contentsOfDirectory(at: Self.testSourceDir, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.hasPrefix("Ch") && $0.pathExtension == "swift" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        #expect(files.count == 8, "all eight chapter suites are on disk")
+        // Chapters 1–5. The book's 6–8 need weight updates and per-token
+        // logprobs, so they are out of scope here (see DIVERGENCES.md).
+        #expect(files.count == 5, "all five in-scope chapter suites are on disk")
 
         let nonUnitTags = [".device", ".parity", ".heavy", ".milestone"]
         for file in files {

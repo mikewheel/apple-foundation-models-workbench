@@ -260,22 +260,20 @@ struct Ch03_VerifierTests {
     /// Plan item 12 — greedy run of BOTH backends over dev25 via
     /// `EvalHarness`; per backend: the report is persisted (EvalReportStore),
     /// has 25 rows, accuracy ∈ [0,1], and every row carries a verdict and a
-    /// latency. Deliberately NO accuracy floor: the quantized 0.6B base model
-    /// on a strict template can legitimately be dismal — the report is the
-    /// artifact.
+    /// latency. Deliberately NO accuracy floor: a small on-device model under
+    /// the book's strict boxed-answer template may legitimately score low —
+    /// the report is the artifact, and its number is the thing we do not yet
+    /// know. The backend list is a one-element loop on purpose: it is the seam
+    /// where a second model slots in if one ever becomes drivable.
     @Test(
         .tags(.device, .heavy),
         .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
-        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base), TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)))
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
     func evalHarnessDev25ProducesReport() async throws {
         let problems = try MathDataset.dev25()
         let harness = EvalHarness()
-        let trackA = AppleFMBackend()
-        let trackB = try CoreAIBackend(bundleURL: ModelStore.url(for: .coreAI_qwen3_0_6b_base))
         let backends: [(label: String, backend: any TextGenerator)] = [
-            ("appleFM", trackA),
-            ("coreAI_qwen3_0_6b_base", trackB),
+            ("appleFM", AppleFMBackend()),
         ]
 
         for (label, backend) in backends {
@@ -309,29 +307,30 @@ struct Ch03_VerifierTests {
         }
     }
 
-    /// Plan item 13 — records the `Baselines` Track B greedy dev25 entry that
-    /// later improvement tests (6.10, 8.10 milestones) compare against, then
-    /// re-records and asserts append-only semantics: `records()` grows and
-    /// the earlier record is unchanged — never overwritten.
+    /// Plan item 13 — records the greedy dev25 baseline that every later
+    /// improvement test measures against (CoT, self-consistency, best-of-N,
+    /// refinement), then re-records and asserts append-only semantics:
+    /// `records()` grows and the earlier record is unchanged, never
+    /// overwritten. An overwritten baseline would quietly redefine what
+    /// "improvement" means.
     @Test(
         .tags(.device, .heavy),
         .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base), TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)))
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
     func baselineIsRecordedOnce() async throws {
         let problems = try MathDataset.dev25()
-        let trackB = try CoreAIBackend(bundleURL: ModelStore.url(for: .coreAI_qwen3_0_6b_base))
         let report = try await EvalHarness().run(
-            backend: trackB,
+            backend: AppleFMBackend(),
             problems: problems,
             dataset: "dev25",
             promptVariant: .bookDefault,
             sampling: .greedy)
 
         let baseCount = try Baselines.records(
-            backend: .coreAI_qwen3_0_6b_base, dataset: "dev25").count
+            backend: .appleFM, dataset: "dev25").count
 
         let first = BaselineRecord(
-            backend: .coreAI_qwen3_0_6b_base,
+            backend: .appleFM,
             dataset: "dev25",
             sampling: .greedy,
             promptVariant: .bookDefault,
@@ -341,7 +340,7 @@ struct Ch03_VerifierTests {
         _ = try Baselines.record(first)
 
         let afterFirst = try Baselines.records(
-            backend: .coreAI_qwen3_0_6b_base, dataset: "dev25")
+            backend: .appleFM, dataset: "dev25")
         #expect(afterFirst.count == baseCount + 1, "recording appends exactly one record")
         let persistedFirst = try #require(
             afterFirst.last, "the recorded baseline must be present (oldest first)")
@@ -352,7 +351,7 @@ struct Ch03_VerifierTests {
 
         // Re-record: append semantics, never overwrite.
         let second = BaselineRecord(
-            backend: .coreAI_qwen3_0_6b_base,
+            backend: .appleFM,
             dataset: "dev25",
             sampling: .greedy,
             promptVariant: .bookDefault,
@@ -362,7 +361,7 @@ struct Ch03_VerifierTests {
         _ = try Baselines.record(second)
 
         let afterSecond = try Baselines.records(
-            backend: .coreAI_qwen3_0_6b_base, dataset: "dev25")
+            backend: .appleFM, dataset: "dev25")
         #expect(afterSecond.count == baseCount + 2, "re-recording appends a new dated record")
         #expect(
             afterSecond[baseCount] == persistedFirst,
@@ -450,23 +449,24 @@ struct Ch03_VerifierTests {
     }
 
     /// Exercise 3.4 — prompt-sensitivity sweep: one harness run per
-    /// `PromptVariant` on dev25 (Track B), one report per variant with
-    /// accuracy ∈ [0,1]. The sensitivity DIRECTION is analysis, not an
-    /// assertion: the book reports no template ≈ +50% relative for the base
-    /// model, and "Problem:" vs "Question:" shifts results double digits.
+    /// `PromptVariant` on dev25, one report per variant with accuracy ∈ [0,1].
+    /// The sensitivity DIRECTION is analysis, not an assertion: the book
+    /// reports no template ≈ +50% relative for its base model, and "Problem:"
+    /// vs "Question:" shifting results double digits. Whether Apple's
+    /// instruction-tuned model is similarly prompt-fragile is exactly the kind
+    /// of thing this scope can answer and the book cannot.
     @Test(
         .tags(.device, .heavy),
         .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base), TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)))
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
     func promptSensitivitySweepDev25() async throws {
         let problems = try MathDataset.dev25()
-        let trackB = try CoreAIBackend(bundleURL: ModelStore.url(for: .coreAI_qwen3_0_6b_base))
         let harness = EvalHarness()
 
         var reports: [PromptVariant: EvalReport] = [:]
         for variant in PromptVariant.allCases {
             let report = try await harness.run(
-                backend: trackB,
+                backend: AppleFMBackend(),
                 problems: problems,
                 dataset: "dev25",
                 promptVariant: variant,

@@ -10,9 +10,11 @@ import FoundationModels
 /// The book's chapter 1 is conceptual (reasoning = intermediate steps before
 /// the final answer; the three improvement families). Per the plan amendment
 /// (REASONING_MODEL_TDD_PLAN.md §4, Chapter 1), it becomes *environment
-/// bring-up* here: prove both tracks exist, load, and answer, and encode the
-/// black-box vs. open-weights split as an executable capability registry.
-@Suite("Chapter 1 — Foundations: two tracks, honest capabilities")
+/// bring-up* here: prove the model exists, is reachable, and answers — and
+/// encode what it will and will not expose as an executable capability
+/// registry, so later chapters fail loudly rather than quietly substituting
+/// something weaker.
+@Suite("Chapter 1 — Foundations: reaching the model, honest capabilities")
 struct Ch01_FoundationsTests {
 
     /// True iff `status` is the `.other(_)` catch-all case.
@@ -77,50 +79,14 @@ struct Ch01_FoundationsTests {
         #expect(result.wallTime > 0, "wallTime must be measured (> 0)")
     }
 
-    /// Plan Ch01 test 3: the exported Qwen3-0.6B base artifact resolves
-    /// through `ModelStore` and `CoreAIBackend(bundleURL:)` loads it without
-    /// throwing. Skips cleanly until the Mac export has been run; red (stub
-    /// throws `.unimplemented`) once the artifact exists and until the loader
-    /// is written.
-    @Test(
-        .tags(.device),
-        .enabled(
-            if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base),
-            TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base))
-    )
-    func coreAIArtifactResolvesAndLoads() throws {
-        let url = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
-        #expect(FileManager.default.fileExists(atPath: url.path),
-                "resolved artifact URL must exist on disk")
-        _ = try CoreAIBackend(bundleURL: url)
-    }
-
-    /// Plan Ch01 test 4: `prefill(encode("Explain large language models."))`
-    /// returns logits with `count == vocabSize` from bundle metadata, and
-    /// argmax is a valid token ID. This is the book's §2.6 "one forward pass,
-    /// take the last row, argmax" moment, on the phone.
-    @Test(
-        .tags(.device),
-        .enabled(
-            if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base),
-            TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base))
-    )
-    func coreAIGeneratesOneGreedyToken() async throws {
-        let url = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
-        let backend = try CoreAIBackend(bundleURL: url)
-        let ids = try backend.tokenizer.encode("Explain large language models.")
-        let logits = try await backend.prefill(ids)
-        #expect(logits.count == backend.metadata.vocabSize,
-                "prefill must return one score per vocab entry (bundle metadata vocabSize)")
-        #expect((0..<backend.metadata.vocabSize).contains(logits.argmax()),
-                "argmax of last-position logits must be a valid token ID")
-    }
-
-    /// Plan Ch01 test 5: `BackendRegistry.all` declares Track A (.appleFM)
-    /// with sampling knobs but *without* `.logits/.logprobScoring/
-    /// .tokenAccess/.swappableWeights`, and every Core AI backend with all
-    /// six (`.full`). This test pins the architecture; if Apple later exposes
-    /// logprobs in FM, changing this test is a deliberate act.
+    /// Plan Ch01 test 5: `BackendRegistry.all` declares `.appleFM` with the
+    /// sampling knobs `GenerationOptions` really offers and *without*
+    /// `.logits/.logprobScoring/.tokenAccess/.swappableWeights`.
+    ///
+    /// This is the pin that defines the project's scope: those four absent
+    /// capabilities are exactly the ones the book's chapters 4–8 need. If
+    /// Apple later exposes any of them, changing this test is a deliberate
+    /// act — and the signal that more of the book just became reachable.
     @Test(.tags(.unit))
     func registryDeclaresHonestCapabilities() throws {
         let fm = try #require(BackendRegistry.all[.appleFM],
@@ -132,11 +98,11 @@ struct Ch01_FoundationsTests {
         #expect(!fm.contains(.tokenAccess), ".appleFM must never claim token access")
         #expect(!fm.contains(.swappableWeights), ".appleFM must never claim swappable weights")
 
-        for id in BackendID.allCases.filter({ $0 != .appleFM }) {
-            let caps = try #require(BackendRegistry.all[id],
-                                    "registry must declare \(id.rawValue)")
-            #expect(caps == .full,
-                    "\(id.rawValue) is Track B and must declare all six capabilities (.full)")
+        // Every declared backend must appear in the table: an unregistered
+        // backend silently reports "no capabilities", which would make the
+        // negative assertions above vacuously true for it.
+        for id in BackendID.allCases {
+            #expect(BackendRegistry.all[id] != nil, "registry must declare \(id.rawValue)")
         }
     }
 }

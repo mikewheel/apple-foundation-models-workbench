@@ -1,10 +1,10 @@
 import Foundation
 import ReasoningKit
 
-/// A Track-A-shaped backend for pure-unit capability-gating tests (Ch05 test
+/// A minimal backend for pure-unit capability-gating tests (Ch05 test
 /// 5): carries `.appleFM`'s honest capability set without ever touching the
 /// FoundationModels framework, so the gate logic is testable anywhere.
-struct TrackAStubGenerator: TextGenerator {
+struct CapabilityStubGenerator: TextGenerator {
     let id: BackendID = .appleFM
     var capabilities: BackendCapabilities { BackendRegistry.capabilities(for: .appleFM) }
 
@@ -21,7 +21,7 @@ struct TrackAStubGenerator: TextGenerator {
 
     func stream(_ req: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error> {
         AsyncThrowingStream { continuation in
-            continuation.yield(.token(id: nil, text: "stub"))
+            continuation.yield(.delta("stub"))
             continuation.finish()
         }
     }

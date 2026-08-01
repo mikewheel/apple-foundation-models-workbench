@@ -14,14 +14,16 @@ public struct EvalRow: Sendable, Codable, Equatable {
     public var uniqueID: String
     public var verdict: Verdict
     public var extractedAnswer: String
-    /// Track B: exact; Track A: nil (the asymmetry is reported as such).
+    /// Always nil on this stack — tokens are hidden behind the API. Kept so
+    /// reports stay comparable if a token-aware backend is ever added.
     public var tokenCount: Int?
     public var latency: TimeInterval
-    /// Character count of the response text (response-length analysis works
-    /// on both tracks even where tokens are hidden).
+    /// Character count of the response text — the measurable stand-in for
+    /// response length when tokens are hidden. RLVR-style "responses get
+    /// longer" analysis still works in characters.
     public var responseLength: Int
-    /// Plan §6.2: a prompt+generation that would overflow the fixed context
-    /// truncates and marks the row, never crashes.
+    /// A generation that hits the response-token cap marks the row instead of
+    /// silently looking like a short answer (plan §6.2).
     public var truncated: Bool
 
     public init(

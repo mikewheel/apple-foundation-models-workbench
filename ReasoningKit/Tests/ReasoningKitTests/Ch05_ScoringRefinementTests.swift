@@ -76,7 +76,7 @@ struct Ch05_ScoringRefinementTests {
     @Test(.tags(.unit))
     func logprobScorerCapabilityGated() {
         #expect(throws: CapabilityError.logprobUnsupported) {
-            _ = try ScorerFactory.make(.logprob, backend: TrackAStubGenerator())
+            _ = try ScorerFactory.make(.logprob, backend: CapabilityStubGenerator())
         }
     }
 

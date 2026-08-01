@@ -8,10 +8,6 @@ public enum ReasoningKitError: Error, Equatable, CustomStringConvertible {
     /// hasn't been reached yet. The associated value is the symbol (#function).
     case unimplemented(String)
 
-    /// A model artifact (.aimodel / .llmasset bundle) is not present on this
-    /// machine. `hint` names the export command that produces it (plan §2).
-    case artifactMissing(BackendID, hint: String)
-
     /// A bundled dataset or fixture resource is absent (e.g. math500_test.json
     /// before tools/record_fixtures.py has been run).
     case resourceMissing(String)
@@ -28,8 +24,6 @@ public enum ReasoningKitError: Error, Equatable, CustomStringConvertible {
         switch self {
         case .unimplemented(let symbol):
             return "ReasoningKit: \(symbol) is not implemented yet (red by design — see REASONING_MODEL_TDD_PLAN.md)."
-        case .artifactMissing(let id, let hint):
-            return "ReasoningKit: no model artifact for \(id.rawValue). \(hint)"
         case .resourceMissing(let name):
             return "ReasoningKit: missing bundled resource \(name)."
         case .invalidInput(let why):
@@ -40,13 +34,12 @@ public enum ReasoningKitError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// Thrown when a caller requests a capability a backend honestly does not have
-/// (plan §1's capability matrix). The asymmetry between tracks is a finding,
-/// not a bug: e.g. requesting logprob scoring on the Apple FM backend must
-/// throw rather than silently degrade (ch. 5 amendment).
+/// Thrown when a caller requests a capability a backend honestly does not
+/// have. Requesting logprob scoring on Apple's model must throw rather than
+/// silently degrade — the refusal is the finding (ch. 5 amendment).
 public enum CapabilityError: Error, Equatable {
-    /// Logprob scoring needs `.logprobScoring` (teacher-forced token access);
-    /// Track A (Apple Foundation Models) never has it.
+    /// Logprob scoring needs `.logprobScoring` (teacher-forced token access),
+    /// which Apple Foundation Models does not expose.
     case logprobUnsupported
 
     /// Generic gate: the operation needs `required`, the backend lacks it.

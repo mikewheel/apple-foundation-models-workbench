@@ -7,8 +7,8 @@ import ReasoningKit
 /// - `UnitOnly`  — only `.unit` tests run; everything else skips. Selected by
 ///   `REASONINGKIT_TESTPLAN=UnitOnly` (the UnitOnly.xctestplan sets it).
 /// - `DeviceFull` — everything except `.heavy`, with `.device`/`.parity`
-///   tests additionally gated on artifact/fixture presence so they skip
-///   cleanly (with a message naming the export command) instead of erroring.
+///   tests additionally gated on model availability / fixture presence so
+///   they skip cleanly (with a message naming the fix) instead of erroring.
 ///   This is the default when the variable is unset.
 ///
 /// `.heavy` tests additionally require `REASONINGKIT_RUN_HEAVY=1` — they are
@@ -41,11 +41,12 @@ enum TestEnvironment {
     static let heavySkipMessage =
         "Heavy test: set REASONINGKIT_RUN_HEAVY=1 to run (plugged in, app foregrounded — plan §6.3)."
 
-    // MARK: - Backend availability gates
+    // MARK: - Model availability gate
 
-    /// FM device tests need the framework AND a usable model (an Apple
-    /// Intelligence device). Skipping when unavailable is correct: the
-    /// mapping test itself has its own non-skipping variant of this check.
+    /// Device tests need the framework AND a usable model (an Apple
+    /// Intelligence-capable device with Apple Intelligence on and the model
+    /// downloaded). Skipping when unavailable is correct: the availability
+    /// mapping test itself has its own weaker, non-skipping check.
     static var appleFMUsable: Bool {
         guard nonUnitEnabled, AppleFMBackend.isRuntimeAvailable else { return false }
         return AppleFMBackend().status == .available
@@ -54,11 +55,4 @@ enum TestEnvironment {
     static let appleFMSkipMessage =
         "Apple FM unavailable here (needs an Apple Intelligence-enabled device/Mac with the model ready)."
 
-    static func coreAIArtifactAvailable(_ id: BackendID) -> Bool {
-        nonUnitEnabled && ModelStore.isArtifactAvailable(id)
-    }
-
-    static func coreAISkipMessage(_ id: BackendID) -> Comment {
-        Comment(rawValue: ModelStore.exportHint(for: id))
-    }
 }

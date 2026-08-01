@@ -19,37 +19,41 @@ import Testing
 @Suite("Chapter 4 — Inference-time scaling")
 struct Ch04_InferenceScalingTests {
 
-    // MARK: - 7. Seeded sampled generation on-device (plan Ch04 test 7)
+    // MARK: - 7. Seeded sampling behavior (plan Ch04 test 7)
 
-    /// Track B: with `SamplingSpec.sampled(temperature: 0.8, topP: 0.9,
-    /// seed: s)`, the same seed reproduces the identical 64-token sequence;
-    /// across seeds {1, 2, 3} at least two sequences differ.
+    /// Plan Ch04 test 7, restated for a sampler we can drive but not inspect.
+    /// With `SamplingSpec.sampled(temperature: 0.8, topP: 0.9, seed: s)`, the
+    /// same seed must reproduce identical text, and across seeds {1, 2, 3} at
+    /// least two outputs must differ.
+    ///
+    /// This is the whole basis for seeded self-consistency below: if Apple's
+    /// seeds did not reproduce, k sampled calls could not be re-run, and every
+    /// sampling experiment in this project would be unrepeatable. It is also
+    /// the closest we can get to verifying the book's §4.5 nucleus semantics —
+    /// behavior, never mechanism.
     @Test(
         .tags(.device),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base),
-                 TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)))
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage))
+    )
     func sampledGenerationReproducibleWithSeed() async throws {
-        let url = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
-        let model = try CoreAIBackend(bundleURL: url)
-        let prompt = try model.tokenizer.encode(
-            PromptTemplates.mathBoxed(question: "What is $1+2+3$?"))
+        let backend = AppleFMBackend()
+        let prompt = PromptTemplates.mathBoxed(question: "What is $1+2+3$?")
 
-        func sequence(seed: UInt64) async throws -> [Int] {
-            try await DecodingLoop.generate(
-                model: model,
+        func text(seed: UInt64) async throws -> String {
+            try await backend.generate(GenerationRequest(
                 prompt: prompt,
-                maxNewTokens: 64,
-                sampling: .sampled(temperature: 0.8, topP: 0.9, seed: seed))
+                sampling: .sampled(temperature: 0.8, topP: 0.9, seed: seed),
+                maxNewTokens: 128)).text
         }
 
-        let a1 = try await sequence(seed: 1)
-        let a2 = try await sequence(seed: 1)
-        #expect(a1 == a2, "same seed (1) → identical 64-token sequences")
+        let a1 = try await text(seed: 1)
+        let a2 = try await text(seed: 1)
+        #expect(a1 == a2, "same seed (1) → identical text")
 
-        let b = try await sequence(seed: 2)
-        let c = try await sequence(seed: 3)
+        let b = try await text(seed: 2)
+        let c = try await text(seed: 3)
         #expect(Set([a1, b, c]).count >= 2,
-                "across seeds {1,2,3} at least two sequences must differ")
+                "across seeds {1,2,3} at least two outputs must differ")
     }
 
     // MARK: - 8. Majority vote (book §4.6, Listing 4.17; plan Ch04 test 8)
@@ -87,18 +91,18 @@ struct Ch04_InferenceScalingTests {
 
     // MARK: - 9. Self-consistency end-to-end (Listing 4.17; plan Ch04 test 9)
 
-    /// k=5 on one inline MATH problem per track. The result must carry all
-    /// samples (text/extracted/voteKey/seed), the counts, and a winner-or-nil;
+    /// k=5 on one inline MATH problem. The result must carry all samples
+    /// (text/extracted/voteKey/seed), the counts, and a winner-or-nil;
     /// per-sample seeds follow the book rule `seed + i + 1` (Listing 4.17) and
-    /// are distinct. A mock-backed sub-check proves Track A genuinely passes
-    /// distinct seeds through the API (`recordedRequests.map(\.sampling.seed)`).
+    /// are distinct. A mock-backed sub-check proves the runner genuinely
+    /// passes distinct seeds through to the request API
+    /// (`recordedRequests.map(\.sampling.seed)`) rather than sampling k times
+    /// and hoping — the one part of the mechanism we can actually verify.
     @Test(
         .tags(.device, .heavy),
         .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
-        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base),
-                 TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)))
-    func selfConsistencyEndToEndBothTracks() async throws {
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
+    func selfConsistencyEndToEnd() async throws {
         let question = "What is $1+2+3+4+5$?"
         let k = 5
         let config = SelfConsistencyConfig(k: k) // book defaults: T=0.8, p=0.9, baseSeed=0
@@ -125,9 +129,9 @@ struct Ch04_InferenceScalingTests {
             }
         }
 
-        // Mock-backed sub-check: Track A must actually pass distinct seeds
-        // through the request API (identical procedure, different ownership
-        // of the mechanism — ch. 4 amendment).
+        // Mock-backed sub-check: the runner must actually pass distinct seeds
+        // through the request API (identical procedure to the book's, with the
+        // sampling mechanism owned by Apple — ch. 4 amendment).
         let mock = MockTextGenerator(script: ["\\boxed{15}"])
         let mockResult = try await runner.run(question: question, generator: mock)
         check(mockResult, track: "mock")
@@ -142,16 +146,9 @@ struct Ch04_InferenceScalingTests {
         #expect(mockResult.winner == "15", "mock: unanimous vote must produce a winner")
         #expect(mockResult.counts["15"] == 5, "mock: all five votes pool under one key")
 
-        // Track A: Apple Foundation Models.
-        let trackA = AppleFMBackend()
-        let resultA = try await runner.run(question: question, generator: trackA)
-        check(resultA, track: "Track A (appleFM)")
-
-        // Track B: exported Qwen3-0.6B base artifact.
-        let bundleURL = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
-        let trackB = try CoreAIBackend(bundleURL: bundleURL)
-        let resultB = try await runner.run(question: question, generator: trackB)
-        check(resultB, track: "Track B (coreAI base)")
+        // The real model: same procedure, Apple's sampler underneath.
+        let result = try await runner.run(question: question, generator: AppleFMBackend())
+        check(result, track: "appleFM")
     }
 
     // MARK: - 10. CoT vs. direct length distribution (p. 100; plan Ch04 test 10)
@@ -162,12 +159,10 @@ struct Ch04_InferenceScalingTests {
     @Test(
         .tags(.device, .heavy),
         .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base),
-                 TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)))
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
     func cotVariantChangesLengthDistribution() async throws {
         let problems = try MathDataset.dev25()
-        let bundleURL = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
-        let backend = try CoreAIBackend(bundleURL: bundleURL)
+        let backend = AppleFMBackend()
         let harness = EvalHarness()
 
         let cotReport = try await harness.run(
@@ -195,12 +190,10 @@ struct Ch04_InferenceScalingTests {
     @Test(
         .tags(.device, .heavy),
         .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base),
-                 TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)))
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
     func cotAccuracyRunRecordedAgainstBaseline() async throws {
         let problems = try MathDataset.dev25()
-        let bundleURL = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
-        let backend = try CoreAIBackend(bundleURL: bundleURL)
+        let backend = AppleFMBackend()
         let harness = EvalHarness()
 
         let report = try await harness.run(
@@ -210,14 +203,14 @@ struct Ch04_InferenceScalingTests {
             sampling: .greedy,
             cotSuffix: true)
 
-        let prior = try Baselines.records(backend: .coreAI_qwen3_0_6b_base, dataset: "dev25")
+        let prior = try Baselines.records(backend: .appleFM, dataset: "dev25")
 
         // `label` is what distinguishes this record from the ch. 3 greedy
         // baseline — every other field is identical (the CoT suffix is not a
         // PromptVariant), so without it the CoT record would shadow the plain
         // baseline for `Baselines.latest` consumers.
         let record = BaselineRecord(
-            backend: .coreAI_qwen3_0_6b_base,
+            backend: .appleFM,
             dataset: "dev25",
             sampling: .greedy,
             promptVariant: .bookDefault,
@@ -227,7 +220,7 @@ struct Ch04_InferenceScalingTests {
             recordedAt: Date())
         _ = try Baselines.record(record)
 
-        let after = try Baselines.records(backend: .coreAI_qwen3_0_6b_base, dataset: "dev25")
+        let after = try Baselines.records(backend: .appleFM, dataset: "dev25")
         #expect(after.count == prior.count + 1, "exactly one new record appended")
         #expect(Array(after.prefix(prior.count)) == prior,
                 "existing baselines (e.g. the ch. 3 greedy one, if present) persist unchanged, oldest first")
@@ -246,12 +239,10 @@ struct Ch04_InferenceScalingTests {
     @Test(
         .tags(.device, .heavy),
         .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base),
-                 TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)))
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
     func temperatureTopPSweepDev25() async throws {
         let problems = try MathDataset.dev25()
-        let bundleURL = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
-        let backend = try CoreAIBackend(bundleURL: bundleURL)
+        let backend = AppleFMBackend()
         let harness = EvalHarness()
 
         let temperatures: [Double] = [0.6, 0.8, 1.0]
