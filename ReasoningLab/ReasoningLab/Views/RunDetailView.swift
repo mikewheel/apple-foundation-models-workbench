@@ -34,6 +34,19 @@ struct RunDetailView: View {
         run.rows.filter(filter.keeps)
     }
 
+    /// A run where the model was unreachable reads as 0% — say so instead of
+    /// letting it look like a real result.
+    private var errorHeavy: Bool {
+        guard !run.rows.isEmpty else { return false }
+        let errors = run.rows.filter { $0.baseline.verdict == .error || $0.enhanced.verdict == .error }
+        return Double(errors.count) / Double(run.rows.count) > 0.5
+    }
+
+    /// Position in the full run, so numbering survives filtering.
+    private func originalIndex(of row: ComparisonRow) -> Int? {
+        run.rows.firstIndex(where: { $0.uniqueID == row.uniqueID })
+    }
+
     var body: some View {
         List {
             Section {
@@ -52,11 +65,16 @@ struct RunDetailView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text(run.config.summary)
                         .font(.footnote)
                     if run.interrupted {
                         Text("Stopped early — \(run.rows.count) of \(run.totalProblems) problems graded.")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+                    if errorHeavy {
+                        Label("Most problems failed to reach the model, so these scores mean nothing. That's expected in the iOS Simulator, which reports the model as available but can't actually run it — try again on a real device.", systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
@@ -85,11 +103,20 @@ struct RunDetailView: View {
                 }
                 .pickerStyle(.menu)
 
-                ForEach(filtered) { row in
-                    NavigationLink {
-                        QuestionDetailView(run: run, row: row)
-                    } label: {
-                        QuestionRow(run: run, row: row)
+                ForEach(Array(filtered.enumerated()), id: \.element.uniqueID) { position, row in
+                    if let problem = ProblemCatalog.problem(row.uniqueID) {
+                        NavigationLink {
+                            ProblemDetailView(
+                                problem: problem,
+                                row: row,
+                                status: .done(row),
+                                configSummary: run.config.summary)
+                        } label: {
+                            ProblemRowView(
+                                index: originalIndex(of: row) ?? position,
+                                problem: problem,
+                                status: .done(row))
+                        }
                     }
                 }
             } header: {
@@ -98,40 +125,5 @@ struct RunDetailView: View {
         }
         .navigationTitle(run.dataset == DatasetChoice.math500.rawValue ? "MATH-500 run" : "Dev 25 run")
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct QuestionRow: View {
-    let run: ComparisonRun
-    let row: ComparisonRow
-
-    private var problem: MathProblem? {
-        Self.problemIndex[row.uniqueID]
-    }
-
-    /// Problems keyed by id, loaded once — rows only store ids.
-    private static let problemIndex: [String: MathProblem] = {
-        let all = (try? MathDataset.math500()) ?? []
-        return Dictionary(uniqueKeysWithValues: all.map { ($0.uniqueID, $0) })
-    }()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if let problem {
-                Text(problem.problem)
-                    .font(.callout)
-                    .lineLimit(2)
-                HStack(spacing: 10) {
-                    Text("L\(problem.level) · \(problem.subject)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    VerdictChip(label: "base", verdict: row.baseline.verdict)
-                    VerdictChip(label: "enh", verdict: row.enhanced.verdict)
-                }
-            } else {
-                Text(row.uniqueID).font(.caption.monospaced())
-            }
-        }
-        .padding(.vertical, 2)
     }
 }

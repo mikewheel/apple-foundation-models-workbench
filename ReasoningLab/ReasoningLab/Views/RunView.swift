@@ -1,18 +1,21 @@
 import SwiftUI
 import ReasoningKit
 
-/// Full-screen live progress: score race, progress toward the full set, ETA,
-/// and system telemetry. The idle timer is off for the duration (plan §6.3);
-/// stopping is graceful — the partial run is saved like any other.
+/// The live worksheet: score race and progress up top, then every problem in
+/// the evaluation set with its status, filling in as the run works through
+/// them. Any problem opens for inspection at any time — pending, in flight,
+/// or graded. The idle timer stays off for the duration; stopping is
+/// graceful, and the partial run is kept.
 struct RunView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmStop = false
+    @State private var onlyDifferences = false
 
     var body: some View {
         NavigationStack {
             Group {
                 if case .running(let progress) = model.runState {
-                    content(progress)
+                    worksheet(progress)
                 } else {
                     // Brief moment between the last row and the results push.
                     VStack(spacing: 16) {
@@ -40,6 +43,15 @@ struct RunView: View {
                     }
                 }
             }
+            .navigationDestination(for: String.self) { problemID in
+                if let problem = model.runProblems.first(where: { $0.uniqueID == problemID }) {
+                    ProblemDetailView(
+                        problem: problem,
+                        row: model.completedRows[problemID],
+                        status: model.status(for: problem),
+                        configSummary: model.config.summary)
+                }
+            }
             .confirmationDialog(
                 "Stop this run?",
                 isPresented: $confirmStop,
@@ -56,58 +68,108 @@ struct RunView: View {
     }
 
     @ViewBuilder
-    private func content(_ progress: RunProgress) -> some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                // The race.
-                HStack(spacing: 16) {
-                    ScoreTile(
-                        title: "Out of the box",
-                        correct: progress.baselineCorrect,
-                        completed: progress.completed,
-                        tint: .gray)
-                    ScoreTile(
-                        title: "Enhanced",
-                        correct: progress.enhancedCorrect,
-                        completed: progress.completed,
-                        tint: .green)
-                }
-
-                VStack(spacing: 8) {
-                    ProgressView(value: progress.fraction)
-                        .progressViewStyle(.linear)
-                    HStack {
-                        Text("\(progress.completed) of \(progress.total)")
-                            .font(.subheadline.monospacedDigit())
-                        Spacer()
-                        if let eta = progress.etaSeconds {
-                            Text("≈ \(Duration.seconds(eta).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) left")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+    private func worksheet(_ progress: RunProgress) -> some View {
+        ScrollViewReader { proxy in
+            worksheetList(progress)
+                .safeAreaInset(edge: .bottom, alignment: .trailing) {
+                    // Compact and trailing so it obscures as little of the
+                    // worksheet as possible while it floats over the list.
+                    if let current = model.inProgressID {
+                        Button {
+                            withAnimation { proxy.scrollTo(current, anchor: .center) }
+                        } label: {
+                            Label("Now", systemImage: "location.fill")
+                                .font(.caption.weight(.semibold))
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 12)
+                                .background(.regularMaterial, in: Capsule())
                         }
+                        .padding(.trailing, 16)
+                        .padding(.bottom, 6)
                     }
                 }
+        }
+    }
 
-                if model.isStopping {
-                    StoppingBanner()
+    @ViewBuilder
+    private func worksheetList(_ progress: RunProgress) -> some View {
+        List {
+            Section {
+                VStack(spacing: 18) {
+                    HStack(spacing: 16) {
+                        ScoreTile(
+                            title: "Out of the box",
+                            correct: progress.baselineCorrect,
+                            completed: progress.completed,
+                            tint: .gray)
+                        ScoreTile(
+                            title: "Enhanced",
+                            correct: progress.enhancedCorrect,
+                            completed: progress.completed,
+                            tint: .green)
+                    }
+
+                    VStack(spacing: 8) {
+                        ProgressView(value: progress.fraction)
+                        HStack {
+                            Text("\(progress.completed) of \(progress.total)")
+                                .font(.subheadline.monospacedDigit())
+                            Spacer()
+                            if let eta = progress.etaSeconds {
+                                Text("≈ \(Duration.seconds(eta).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) left")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    if model.isStopping {
+                        StoppingBanner()
+                    }
+
+                    TelemetryStrip()
                 }
-
-                if let row = progress.latestRow {
-                    LatestRowCard(row: row)
-                }
-
-                TelemetryStrip()
-
-                Text(model.config.summary)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-
-                Label("Hide this screen anytime — the run keeps going.",
-                      systemImage: "info.circle")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                .padding(.vertical, 6)
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                .listRowBackground(Color.clear)
             }
-            .padding()
+
+            Section {
+                ForEach(visibleProblems, id: \.uniqueID) { problem in
+                    NavigationLink(value: problem.uniqueID) {
+                        ProblemRowView(
+                            index: indexOf(problem),
+                            problem: problem,
+                            status: model.status(for: problem))
+                    }
+                    .id(problem.uniqueID)
+                }
+            } header: {
+                HStack {
+                    Text("Problems")
+                    Spacer()
+                    Toggle("Only disagreements", isOn: $onlyDifferences)
+                        .toggleStyle(.button)
+                        .font(.caption)
+                        .textCase(nil)
+                }
+            } footer: {
+                Text("Tap any problem to see its full text and both models' answers. Rows fill in as the run reaches them.")
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    /// Original position, so numbering stays stable when the list is filtered.
+    private func indexOf(_ problem: MathProblem) -> Int {
+        model.runProblems.firstIndex(where: { $0.uniqueID == problem.uniqueID }) ?? 0
+    }
+
+    private var visibleProblems: [MathProblem] {
+        guard onlyDifferences else { return model.runProblems }
+        return model.runProblems.filter { problem in
+            guard case .done(let row) = model.status(for: problem) else { return false }
+            return (row.baseline.verdict == .correct) != (row.enhanced.verdict == .correct)
         }
     }
 }
@@ -170,30 +232,6 @@ struct StoppingBanner: View {
     }
 }
 
-/// The most recently graded problem, as a ticker.
-struct LatestRowCard: View {
-    let row: ComparisonRow
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(row.uniqueID)
-                .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
-            HStack(spacing: 16) {
-                VerdictChip(label: "base", verdict: row.baseline.verdict)
-                VerdictChip(label: "enhanced", verdict: row.enhanced.verdict)
-                Spacer()
-                Text("\(row.enhanced.latency + row.baseline.latency, format: .number.precision(.fractionLength(1)))s")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
 struct VerdictChip: View {
     var label: String
     var verdict: Verdict
@@ -224,7 +262,7 @@ struct TelemetryStrip: View {
     private let timer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 16) {
             if battery >= 0 {
                 Label(
                     "\(Int(battery * 100))%",
@@ -233,6 +271,7 @@ struct TelemetryStrip: View {
             Label(thermalLabel, systemImage: "thermometer.medium")
                 .foregroundStyle(thermalColor)
             Spacer()
+            Label("Hide keeps it running", systemImage: "info.circle")
         }
         .font(.caption)
         .foregroundStyle(.secondary)

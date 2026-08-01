@@ -1,3 +1,4 @@
+import ReasoningKit
 import SwiftUI
 
 /// ReasoningLab — a self-contained demo of how far inference-time technique
@@ -17,6 +18,23 @@ struct ReasoningLabApp: App {
                 .task {
                     // Battery metrics need monitoring on before first read.
                     UIDevice.current.isBatteryMonitoringEnabled = true
+                    #if DEBUG
+                    // Smoke-test hook: the simulator can't synthesize taps, so
+                    // `SIMCTL_CHILD_REASONINGLAB_AUTOSTART=fast` starts a
+                    // minimal run automatically. Debug builds only.
+                    if let mode = ProcessInfo.processInfo.environment["REASONINGLAB_AUTOSTART"] {
+                        if mode == "fast" || mode == "demo" {
+                            model.config = TechniqueConfig(
+                                cotEnabled: true,
+                                selfConsistencyEnabled: false,
+                                bestOfNEnabled: false,
+                                refinementEnabled: false,
+                                maxNewTokens: 256)
+                        }
+                        model.useDemoGenerator = (mode == "demo")
+                        model.startRun()
+                    }
+                    #endif
                 }
         }
     }

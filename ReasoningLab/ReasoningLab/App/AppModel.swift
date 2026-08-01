@@ -34,6 +34,21 @@ enum DatasetChoice: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+/// Where a single problem stands in the in-flight run.
+enum ProblemStatus: Equatable {
+    case pending
+    case inProgress
+    case done(ComparisonRow)
+
+    var label: String {
+        switch self {
+        case .pending: return "Pending"
+        case .inProgress: return "Running"
+        case .done: return "Complete"
+        }
+    }
+}
+
 /// Live progress for the run screen.
 struct RunProgress {
     var total: Int = 0
@@ -94,6 +109,14 @@ final class AppModel {
     private var runTask: Task<Void, Never>?
     private var stopper: RunStopper?
 
+    /// The problems the in-flight run is working through, in order — the
+    /// live worksheet the run screen renders.
+    private(set) var runProblems: [MathProblem] = []
+    /// Finished rows so far, keyed by problem id, for O(1) status lookup.
+    private(set) var completedRows: [String: ComparisonRow] = [:]
+    /// The problem being worked right now (nil once the run ends).
+    private(set) var inProgressID: String?
+
     // Enough state to persist a partial run if the graceful stop is forced.
     private var accumulatedRows: [ComparisonRow] = []
     private var runStartedAt = Date.now
@@ -109,6 +132,13 @@ final class AppModel {
     // MARK: - Saved runs
 
     private(set) var savedRuns: [ComparisonRun] = []
+
+    #if DEBUG
+    /// Set by the `REASONINGLAB_AUTOSTART=demo` hook: run against a scripted
+    /// stand-in instead of the real model, so the live worksheet can be
+    /// smoke-tested where Foundation Models isn't reachable (the simulator).
+    var useDemoGenerator = false
+    #endif
 
     private static let configKey = "reasoninglab.techniqueConfig.v1"
     private static let datasetKey = "reasoninglab.dataset.v1"
@@ -143,6 +173,13 @@ final class AppModel {
         savedRuns = ComparisonStore.loadAll()
     }
 
+    /// Status of one problem in the in-flight run.
+    func status(for problem: MathProblem) -> ProblemStatus {
+        if let row = completedRows[problem.uniqueID] { return .done(row) }
+        if problem.uniqueID == inProgressID { return .inProgress }
+        return .pending
+    }
+
     /// Size of the dataset the in-flight run targeted, when it's still known.
     private var totalProblemsForCurrentRun: Int? {
         if case .running(let progress) = runState, progress.total > 0 { return progress.total }
@@ -162,7 +199,16 @@ final class AppModel {
         }
 
         let probe = DeviceMetricsProbe()
-        let engine = ComparisonEngine(generator: AppleFMBackend(), probe: probe)
+        var generator: any TextGenerator = AppleFMBackend()
+        #if DEBUG
+        if useDemoGenerator {
+            generator = DemoGenerator(
+                answersByProblem: Dictionary(
+                    problems.map { ($0.problem, $0.answer) },
+                    uniquingKeysWith: { first, _ in first }))
+        }
+        #endif
+        let engine = ComparisonEngine(generator: generator, probe: probe)
         let stopper = RunStopper()
         self.stopper = stopper
         var progress = RunProgress(total: problems.count, startedAt: .now)
@@ -170,6 +216,9 @@ final class AppModel {
         showRunSheet = true
         isStopping = false
         accumulatedRows = []
+        runProblems = problems
+        completedRows = [:]
+        inProgressID = problems.first?.uniqueID
         runStartedAt = .now
         runDataset = dataset.rawValue
         runConfig = config
@@ -194,8 +243,12 @@ final class AppModel {
                     case .started(let total):
                         progress.total = total
                         self.runState = .running(progress)
-                    case .row(_, let row, let baseline, let enhanced):
+                    case .row(let index, let row, let baseline, let enhanced):
                         self.accumulatedRows.append(row)
+                        self.completedRows[row.uniqueID] = row
+                        let next = index + 1
+                        self.inProgressID = next < self.runProblems.count
+                            ? self.runProblems[next].uniqueID : nil
                         progress.completed += 1
                         progress.baselineCorrect = baseline
                         progress.enhancedCorrect = enhanced
@@ -205,6 +258,7 @@ final class AppModel {
                         try? ComparisonStore.save(run)
                         self.refreshSavedRuns()
                         self.isStopping = false
+                        self.inProgressID = nil
                         self.runState = .idle
                         self.showRunSheet = false
                         self.lastFinishedRunID = run.id
@@ -240,6 +294,7 @@ final class AppModel {
         runTask = nil
         stopper = nil
         isStopping = false
+        inProgressID = nil
         UIApplication.shared.isIdleTimerDisabled = false
         runState = .idle
         showRunSheet = false
