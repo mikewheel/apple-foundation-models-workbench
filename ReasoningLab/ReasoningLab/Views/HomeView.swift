@@ -5,6 +5,10 @@ import ReasoningKit
 /// one button that matters. A hidden-but-running benchmark shows up as a
 /// live progress card; a freshly finished run pushes straight into results.
 struct HomeView: View {
+    /// Shown here and in the guide so the recurring "the book" references
+    /// throughout the app have a clear source.
+    static let attribution = "Techniques and evaluation method inspired by Build a Reasoning Model (From Scratch) by Sebastian Raschka."
+
     @Environment(AppModel.self) private var model
     @State private var showConfig = false
     @State private var navPath = NavigationPath()
@@ -53,7 +57,7 @@ struct HomeView: View {
                     NavigationLink {
                         GuideView()
                     } label: {
-                        Label("What do these techniques do?", systemImage: "questionmark.circle")
+                        Label("What the Knobs Do", systemImage: "questionmark.circle")
                             .font(.callout)
                     }
                 }
@@ -91,6 +95,13 @@ struct HomeView: View {
                     }
                 }
 
+                Section {
+                    Text(Self.attribution)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
+                }
+
                 if !model.savedRuns.isEmpty {
                     Section("Past runs") {
                         ForEach(model.savedRuns) { run in
@@ -106,7 +117,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationTitle("ReasoningLab")
+            .navigationTitle("Reasoning Lab")
             .sheet(isPresented: $showConfig) {
                 ConfigView()
             }

@@ -118,6 +118,9 @@ final class AppModel {
     /// Filter state for the run worksheet. Lives here rather than in the view
     /// because the full-screen cover is destroyed and rebuilt by Hide.
     var worksheetOnlyDifferences = false
+    /// Navigation inside the run screen. Held here because the full-screen
+    /// cover is torn down by Hide, which would otherwise pop an open problem.
+    var runNavPath = NavigationPath()
 
     // Enough state to persist a partial run if the graceful stop is forced.
     private var accumulatedRows: [ComparisonRow] = []
@@ -232,6 +235,7 @@ final class AppModel {
         completedRows = [:]
         inProgressID = problems.first?.uniqueID
         worksheetOnlyDifferences = false
+        runNavPath = NavigationPath()
         runID = UUID()
         runPeakThermal = SystemMetricsProbe.thermalStateNow()
         checkpointedRowCount = 0

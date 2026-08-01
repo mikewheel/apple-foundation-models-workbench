@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Reasoning Lab app icon.
+       A bulb (the idea) whose filament is three reasoning paths converging on
+       one answer — which is literally what self-consistency does: sample
+       several routes, keep what they agree on. Shapes are heavy and the count
+       is low so it still reads at 40pt. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5BD97E"/>
+      <stop offset="1" stop-color="#12A04B"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+
+  <!-- Bulb glass -->
+  <path fill="#FFFFFF"
+        d="M512 168c-134 0-238 104-238 233 0 79 38 139 82 183 26 26 41 51 46 82l6 36h208l6-36c5-31 20-56 46-82 44-44 82-104 82-183 0-129-104-233-238-233z"/>
+
+  <!-- Screw base -->
+  <rect x="404" y="742" width="216" height="52" rx="26" fill="#FFFFFF"/>
+  <rect x="428" y="818" width="168" height="52" rx="26" fill="#FFFFFF" opacity="0.92"/>
+
+  <!-- Three sampled paths converging into one conclusion -->
+  <g fill="none" stroke="#12A04B" stroke-width="42" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M512 640V520"/>
+    <path d="M512 520L392 400"/>
+    <path d="M512 520L632 400"/>
+    <path d="M512 520V372"/>
+  </g>
+  <g fill="#12A04B">
+    <circle cx="392" cy="372" r="46"/>
+    <circle cx="512" cy="344" r="46"/>
+    <circle cx="632" cy="372" r="46"/>
+  </g>
+</svg>

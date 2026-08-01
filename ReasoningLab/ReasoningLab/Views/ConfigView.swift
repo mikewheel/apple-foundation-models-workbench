@@ -29,6 +29,8 @@ struct ConfigView: View {
                         Label("Full guide to every setting", systemImage: "book")
                             .font(.callout)
                     }
+                } footer: {
+                    Text(HomeView.attribution)
                 }
 
                 // MARK: Prompt template

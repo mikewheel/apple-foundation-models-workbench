@@ -7,6 +7,12 @@ import SwiftUI
 struct GuideView: View {
     var body: some View {
         List {
+            Section {
+                Text(HomeView.attribution)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             ForEach(GuideEntry.all) { entry in
                 Section {
                     Text(entry.body)
@@ -24,7 +30,7 @@ struct GuideView: View {
                 }
             }
         }
-        .navigationTitle("What the knobs do")
+        .navigationTitle("What the Knobs Do")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -122,7 +128,7 @@ struct GuideEntry: Identifiable {
             answers. Early stop quits asking once one answer already has an \
             unbeatable majority — same result, fewer calls.
             """,
-            cost: "Roughly k× the time and battery of a single call."),
+            cost: "Roughly k times the calls, time, and battery of a single ask."),
 
         GuideEntry(
             title: "Best-of-N and the heuristic score",
@@ -136,7 +142,7 @@ struct GuideEntry: Identifiable {
             the attempts that ran off the rails. When self-consistency is \
             also on, this score serves as the tie-breaker instead.
             """,
-            cost: "N× the calls of a single ask."),
+            cost: "N times the calls of a single ask."),
 
         GuideEntry(
             title: "Self-refinement",

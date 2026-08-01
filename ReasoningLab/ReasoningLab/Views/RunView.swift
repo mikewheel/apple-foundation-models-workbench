@@ -12,7 +12,8 @@ struct RunView: View {
     @State private var confirmStop = false
 
     var body: some View {
-        NavigationStack {
+        @Bindable var model = model
+        NavigationStack(path: $model.runNavPath) {
             Group {
                 if case .running(let progress) = model.runState {
                     worksheet(progress)

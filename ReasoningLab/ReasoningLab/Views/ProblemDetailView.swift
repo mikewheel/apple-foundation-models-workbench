@@ -33,13 +33,14 @@ struct ProblemDetailView: View {
 
     private var sections: [MathSection] {
         var sections: [MathSection] = [
-            MathSection(title: "Problem", body: problem.problem),
-            MathSection(title: "Expected answer", body: "$\(problem.answer)$"),
+            MathSection(title: "Problem", kind: .plain, body: problem.problem),
+            MathSection(title: "Expected answer", kind: .expected, body: "$\(problem.answer)$"),
         ]
 
         guard let row else {
             sections.append(MathSection(
                 title: "Status",
+                kind: .note,
                 badge: status.label,
                 badgeColor: status == .inProgress ? .orange : .secondary,
                 body: status == .inProgress
@@ -50,21 +51,23 @@ struct ProblemDetailView: View {
 
         sections.append(MathSection(
             title: "Out of the box",
+            kind: .baseline,
             badge: badgeText(row.baseline.verdict),
             badgeColor: badgeColor(row.baseline.verdict),
             body: row.baselineText,
+            extractedAnswer: row.baseline.extractedAnswer,
             footnotes: [
-                "answer read from the response: \(display(row.baseline.extractedAnswer))",
                 String(format: "%.1fs · %d characters", row.baseline.latency, row.baseline.responseLength),
             ]))
 
         sections.append(MathSection(
-            title: "Enhanced (\(configSummary))",
+            title: "Enhanced · \(configSummary)",
+            kind: .enhanced,
             badge: badgeText(row.enhanced.verdict),
             badgeColor: badgeColor(row.enhanced.verdict),
             body: row.enhancedText,
+            extractedAnswer: row.enhanced.extractedAnswer,
             footnotes: [
-                "answer read from the response: \(display(row.enhanced.extractedAnswer))",
                 String(format: "%.1fs · %d characters", row.enhanced.latency, row.enhanced.responseLength),
             ] + row.enhancedTrace))
 
@@ -108,7 +111,9 @@ struct ProblemRowView: View {
                 .frame(width: 28, alignment: .trailing)
 
             VStack(alignment: .leading, spacing: 5) {
-                Text(problem.problem)
+                // Raw LaTeX is unreadable at this size and a web view per row
+                // is out of the question, so the summary is prettified text.
+                Text(MathTextPreview.plainText(problem.problem, maxLength: 160))
                     .font(.callout)
                     .lineLimit(2)
                     .foregroundStyle(isPending ? .secondary : .primary)
