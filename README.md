@@ -118,3 +118,27 @@ app/
   It's linked into the app only; the unit-test bundle reaches MCP-backed code
   through the host app to avoid duplicate static linking.
 - Apple `FoundationModels` and `SwiftData` (system frameworks).
+
+## ReasoningKit — the "Build a Reasoning Model" adaptation
+
+`ReasoningKit/` is a local Swift package adapting Sebastian Raschka's *Build a
+Reasoning Model (From Scratch)* to this stack: every book experiment runs as a
+two-column comparison between Apple's system model (Foundation Models, Track A)
+and an open-weights Qwen3-0.6B exported through Apple's Core AI framework
+(Track B). The full per-chapter design lives in
+[REASONING_MODEL_TDD_PLAN.md](REASONING_MODEL_TDD_PLAN.md); deliberate
+book-divergences are ledgered in [DIVERGENCES.md](DIVERGENCES.md).
+
+The package is built test-first: eight Swift Testing suites (Ch01–Ch08, ~90
+tests) are checked in **red** against compiling stubs, and implementation
+proceeds chapter by chapter until each goes green. Run them with:
+
+```bash
+just kit-test        # UnitOnly plan — pure Swift, runs anywhere
+just kit-test-full   # DeviceFull — adds .device/.parity (skip cleanly sans artifacts)
+just kit-test-heavy  # + .heavy overnight-class runs and .milestone roadmap tests
+```
+
+Mac-side tooling in `tools/`: `record_fixtures.py` (parity goldens from the
+book's own package), `export_model.sh` / `export_checkpoint.py` (Core AI
+exports via `apple/coreai-models`).
