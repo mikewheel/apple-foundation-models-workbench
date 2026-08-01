@@ -40,6 +40,21 @@ lab-sim DEVICE="iPhone 17 Pro" CONFIG="Debug":
     xcrun simctl install "{{DEVICE}}" "$APP"
     xcrun simctl launch "{{DEVICE}}" dev.mbw.ReasoningLab
 
+# Drive ReasoningLab's UI in the simulator against a scripted stand-in model.
+# The simulator can't run Foundation Models (calls fail instantly), so this is
+# the way to exercise the live run screen without a device. DEBUG builds only.
+lab-demo DEVICE="iPhone 17 Pro":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-beta.app/Contents/Developer}"
+    xcrun simctl boot "{{DEVICE}}" 2>/dev/null || true
+    open -a Simulator
+    xcodebuild build -project ReasoningLab/ReasoningLab.xcodeproj -scheme ReasoningLab \
+      -configuration Debug -destination "platform=iOS Simulator,name={{DEVICE}},OS=27.0" \
+      -derivedDataPath ReasoningLab/build -quiet
+    xcrun simctl install "{{DEVICE}}" ReasoningLab/build/Build/Products/Debug-iphonesimulator/ReasoningLab.app
+    SIMCTL_CHILD_REASONINGLAB_AUTOSTART=demo xcrun simctl launch "{{DEVICE}}" dev.mbw.ReasoningLab
+
 # Build + install + launch ReasoningLab on a connected iPhone (Release).
 # Delegates to tools/flash.sh (same detection/signing path as `just flash`);
 # set POCKETLLM_DEVICE=<udid> if auto-detection misfires.

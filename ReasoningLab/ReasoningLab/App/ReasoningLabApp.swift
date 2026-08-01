@@ -21,8 +21,12 @@ struct ReasoningLabApp: App {
                     UIDevice.current.isBatteryMonitoringEnabled = true
                     #if DEBUG
                     // Smoke-test hook: the simulator can't synthesize taps, so
-                    // `SIMCTL_CHILD_REASONINGLAB_AUTOSTART=fast` starts a
-                    // minimal run automatically. Debug builds only.
+                    // `SIMCTL_CHILD_REASONINGLAB_AUTOSTART=<mode>` starts a run
+                    // on launch. Two modes, both DEBUG-only:
+                    //   fast — real backend, minimal config (fails fast in the
+                    //          simulator, which is itself worth seeing)
+                    //   demo — scripted stand-in, so the live worksheet renders
+                    //          where no model is reachable (`just lab-demo`)
                     if let mode = ProcessInfo.processInfo.environment["REASONINGLAB_AUTOSTART"] {
                         if mode == "fast" || mode == "demo" {
                             model.config = TechniqueConfig(

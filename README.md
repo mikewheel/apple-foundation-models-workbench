@@ -53,9 +53,9 @@ Everything below is implemented, tested, and running:
   ~890 characters per response, no refusals. The book's same-size open model
   manages ~15% under this protocol — Apple's model starts strong, which makes
   the enhancement question genuinely open rather than rhetorical.
-- **Tests**: five Swift Testing suites, all green — 35 unit tests plus
-  device tests that ran against the live model, with heavy dev25/MATH-500
-  runs gated behind `REASONINGKIT_RUN_HEAVY=1`. One deliberately red
+- **Tests**: seven Swift Testing suites, all green — run `just kit-test` for
+  the current count — plus device tests that ran against the live model, with
+  heavy dev25/MATH-500 runs gated behind `REASONINGKIT_RUN_HEAVY=1`. One deliberately red
   milestone test remains: *the best enhancement configuration must beat the
   recorded greedy baseline on dev25*. It stays red until the experiments say
   otherwise — that's the project's definition of done.
@@ -148,8 +148,16 @@ pinned at 0.12.1.
   itself builds and unit-tests with stock Xcode 26 (`swift test`).
 - **Apple-Intelligence-capable hardware** (A17 Pro / M-series, Apple
   Intelligence enabled) for real generation. Both apps degrade to a clear
-  banner without it; on an Apple Intelligence Mac, the iOS simulator can
-  proxy the model, so ReasoningLab is fully drivable in the sim.
+  banner without it.
+
+> **The iOS Simulator cannot actually run the model.** It reports the model as
+> *available* and then fails every generation call, so a simulator run of
+> ReasoningLab finishes in seconds with every problem marked `error` and a 0%
+> score. That's the honest-degradation path working — errors are their own
+> verdict, the run still completes and persists — and the results screen says
+> so when most rows errored. Real experiments need a device. To exercise the
+> UI without a model, `just lab-demo` runs against a scripted stand-in
+> (DEBUG-only; it compiles out of Release builds).
 - [`just`](https://github.com/casey/just) for the recipes; `python3` + sympy
   only if you regenerate the verifier corpus.
 
