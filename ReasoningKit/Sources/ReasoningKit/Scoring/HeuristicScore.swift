@@ -38,7 +38,17 @@ public struct HeuristicScorer: AnswerScorer, Sendable {
     public init() {}
 
     public func score(question: String, answer: String) async throws -> Double {
-        throw ReasoningKitError.unimplemented(#function)
+        // `question` is unused: the book's `heuristic_score` takes `prompt`
+        // only as an ignored placeholder so scorers stay interchangeable.
+        var score = 0.0
+        if let box = try AnswerExtraction.lastBoxed(answer), !box.isEmpty {
+            score += Self.boxedBonus
+        } else if try !AnswerExtraction.extractFinalCandidate(answer, fallback: .numberOnly).isEmpty {
+            score += Self.bareNumberBonus
+        }
+        // Book's third tier (`number_then_full`) carries a 0.0 bonus — a no-op.
+        score += Self.brevityWeight * exp(-Double(answer.count) / Self.brevityScale)
+        return score
     }
 }
 
@@ -48,6 +58,17 @@ public struct HeuristicScorer: AnswerScorer, Sendable {
 /// `CapabilityError.logprobUnsupported` (Ch05 test 5).
 public enum ScorerFactory {
     public static func make(_ kind: ScorerKind, backend: any TextGenerator) throws -> any AnswerScorer {
-        throw ReasoningKitError.unimplemented(#function)
+        switch kind {
+        case .heuristic:
+            return HeuristicScorer()
+        case .logprob:
+            guard backend.capabilities.contains(.logprobScoring) else {
+                throw CapabilityError.logprobUnsupported
+            }
+            // The gate is a real capability check, not a hardcoded refusal —
+            // but no backend on this stack declares `.logprobScoring`, so no
+            // logprob scorer implementation exists to hand back either.
+            throw ReasoningKitError.unimplemented(#function)
+        }
     }
 }

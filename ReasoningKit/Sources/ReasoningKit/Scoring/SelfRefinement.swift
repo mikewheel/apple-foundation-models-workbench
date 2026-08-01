@@ -61,11 +61,56 @@ public struct SelfRefinementRunner: Sendable {
 
     /// `scorer` is injected (mock-friendly); callers use the heuristic
     /// scorer because `.logprob` is capability-gated and throws here.
+    /// Book Listing 5.12 defaults: responses capped at 2048 new tokens,
+    /// critiques at 256.
+    private static let maxResponseTokens = 2048
+    private static let maxCritiqueTokens = 256
+
     public func run(
         question: String,
         generator: any TextGenerator,
         scorer: any AnswerScorer
     ) async throws -> RefinementOutcome {
-        throw ReasoningKitError.unimplemented(#function)
+        let draft = try await generator.generate(GenerationRequest(
+            prompt: PromptTemplates.mathBoxed(question: question),
+            sampling: config.sampling,
+            maxNewTokens: Self.maxResponseTokens)).text
+        let draftScore = try await scorer.score(question: question, answer: draft)
+
+        var current = draft
+        var currentScore = draftScore
+        var steps: [RefinementStep] = []
+
+        for _ in 0..<config.iterations {
+            // Critique and refine always work off the current *accepted* text,
+            // so a rejected revision never contaminates later rounds.
+            let critique = try await generator.generate(GenerationRequest(
+                prompt: PromptTemplates.critique(question: question, draft: current),
+                sampling: config.sampling,
+                maxNewTokens: Self.maxCritiqueTokens)).text
+            let revision = try await generator.generate(GenerationRequest(
+                prompt: PromptTemplates.refine(question: question, draft: current, critique: critique),
+                sampling: config.sampling,
+                maxNewTokens: Self.maxResponseTokens)).text
+
+            // Critiques are never scored — only the revision they produced.
+            let revisedScore = try await scorer.score(question: question, answer: revision)
+            let accepted = revisedScore >= currentScore // Listing 5.12: ties accepted
+            steps.append(RefinementStep(
+                critique: critique,
+                revision: revision,
+                score: revisedScore,
+                accepted: accepted))
+            if accepted {
+                current = revision
+                currentScore = revisedScore
+            }
+        }
+
+        return RefinementOutcome(
+            finalAnswer: current,
+            draft: draft,
+            draftScore: draftScore,
+            steps: steps)
     }
 }
