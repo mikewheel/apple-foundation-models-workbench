@@ -74,13 +74,13 @@ struct HomeView: View {
                         Button {
                             model.startRun()
                         } label: {
-                            HStack {
-                                Spacer()
-                                Label("Start comparison run", systemImage: "play.fill")
-                                    .fontWeight(.semibold)
-                                Spacer()
-                            }
-                            .padding(.vertical, 6)
+                            // Text only, full width: an SF Symbol here would
+                            // center the icon+text pair, leaving the words
+                            // visibly right of center.
+                            Text("Start Experiment")
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
                         }
                         .buttonStyle(.borderedProminent)
                         .listRowInsets(EdgeInsets())
