@@ -60,8 +60,11 @@ public enum PromptTemplates {
 
     /// Chapter 4's chain-of-thought instruction (printed p. 100): the book
     /// deliberately uses this phrasing over the classic "Let's think step by
-    /// step." Appended to an already-rendered prompt as `prompt + cotSuffix`.
-    public static let cotSuffix = "\n\nExplain step by step."
+    /// step." `cotInstruction` is the bare wording (what a UI shows and
+    /// edits); `cotSuffix` is the append-ready form with the blank line the
+    /// book puts before it.
+    public static let cotInstruction = "Explain step by step."
+    public static let cotSuffix = "\n\n" + cotInstruction
 
     public static func withCoT(_ renderedPrompt: String) -> String {
         renderedPrompt + cotSuffix

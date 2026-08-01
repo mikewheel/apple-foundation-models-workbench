@@ -2,14 +2,16 @@ import SwiftUI
 import ReasoningKit
 
 /// Landing screen: what will run, how it's configured, past runs, and the
-/// one button that matters.
+/// one button that matters. A hidden-but-running benchmark shows up as a
+/// live progress card; a freshly finished run pushes straight into results.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @State private var showConfig = false
+    @State private var navPath = NavigationPath()
 
     var body: some View {
         @Bindable var model = model
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             List {
                 if let reason = model.availability.reason {
                     Section {
@@ -26,6 +28,7 @@ struct HomeView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .disabled(model.isRunning)
                     Text(model.dataset.subtitle)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -55,22 +58,37 @@ struct HomeView: View {
                     }
                 }
 
-                Section {
-                    Button {
-                        model.startRun()
-                    } label: {
-                        Label(
-                            model.isRunning ? "Run in progress…" : "Start comparison run",
-                            systemImage: model.isRunning ? "hourglass" : "play.fill")
-                            .frame(maxWidth: .infinity)
-                            .fontWeight(.semibold)
+                if case .running(let progress) = model.runState {
+                    Section {
+                        Button {
+                            model.showRunSheet = true
+                        } label: {
+                            RunningCard(progress: progress)
+                        }
+                        .buttonStyle(.plain)
+                    } footer: {
+                        Text("The run keeps going in the background of the app. Tap to reopen it.")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .listRowInsets(EdgeInsets())
-                    .padding(.vertical, 4)
-                    .disabled(model.isRunning || !model.availability.isAvailable)
-                } footer: {
-                    Text("Runs the plain out-of-the-box model and your enhanced pipeline side by side on every problem, grading both with the book's verifier.")
+                } else {
+                    Section {
+                        Button {
+                            model.startRun()
+                        } label: {
+                            HStack {
+                                Spacer()
+                                Label("Start comparison run", systemImage: "play.fill")
+                                    .fontWeight(.semibold)
+                                Spacer()
+                            }
+                            .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .disabled(!model.availability.isAvailable)
+                    } footer: {
+                        Text("Runs the plain out-of-the-box model and your enhanced pipeline side by side on every problem, grading both with the book's verifier.")
+                    }
                 }
 
                 if !model.savedRuns.isEmpty {
@@ -92,23 +110,23 @@ struct HomeView: View {
             .sheet(isPresented: $showConfig) {
                 ConfigView()
             }
-            .fullScreenCover(isPresented: .constant(model.isRunning)) {
+            .fullScreenCover(isPresented: $model.showRunSheet) {
                 RunView()
-            }
-            .sheet(item: finishedRunBinding) { run in
-                NavigationStack {
-                    RunDetailView(run: run)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { model.dismissRunResult() }
-                            }
-                        }
-                }
             }
             .navigationDestination(for: UUID.self) { id in
                 if let run = model.savedRuns.first(where: { $0.id == id }) {
                     RunDetailView(run: run)
+                } else {
+                    ContentUnavailableView(
+                        "Run not found", systemImage: "questionmark.folder")
                 }
+            }
+            .onChange(of: model.lastFinishedRunID) { _, id in
+                // A run just finished (possibly while this screen was hidden):
+                // land directly on its results.
+                guard let id else { return }
+                model.lastFinishedRunID = nil
+                navPath.append(id)
             }
             .alert(
                 "Run failed",
@@ -116,16 +134,6 @@ struct HomeView: View {
                 actions: { Button("OK") { model.dismissRunResult() } },
                 message: { Text(failureMessage) })
         }
-    }
-
-    /// Presents the freshly finished run as a sheet, once.
-    private var finishedRunBinding: Binding<ComparisonRun?> {
-        Binding(
-            get: {
-                if case .finished(let run) = model.runState { return run }
-                return nil
-            },
-            set: { if $0 == nil { model.dismissRunResult() } })
     }
 
     private var failedBinding: Binding<Bool> {
@@ -140,6 +148,42 @@ struct HomeView: View {
     private var failureMessage: String {
         if case .failed(let message) = model.runState { return message }
         return ""
+    }
+}
+
+/// Compact live-progress card for a run that's cooking while hidden.
+struct RunningCard: View {
+    let progress: RunProgress
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Run in progress", systemImage: "hourglass")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(progress.completed)/\(progress.total)")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            ProgressView(value: progress.fraction)
+            HStack(spacing: 12) {
+                ScorePill(
+                    label: "base",
+                    value: progress.completed > 0
+                        ? Double(progress.baselineCorrect) / Double(progress.completed) : 0,
+                    tint: .secondary)
+                ScorePill(
+                    label: "enhanced",
+                    value: progress.completed > 0
+                        ? Double(progress.enhancedCorrect) / Double(progress.completed) : 0,
+                    tint: .green)
+                Spacer()
+                Image(systemName: "chevron.up")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 

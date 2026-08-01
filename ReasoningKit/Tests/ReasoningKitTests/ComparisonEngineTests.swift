@@ -47,7 +47,7 @@ struct ComparisonEngineTests {
             selfConsistencyEnabled: false,
             bestOfNEnabled: false,
             refinementEnabled: false)
-        config.cotPrompt = "\n\nThink very hard."
+        config.cotPrompt = "Think very hard."
 
         let (events, run) = try await Self.collect(
             engine, problems: [Self.problem("p1", answer: "2")], config: config)
@@ -64,7 +64,8 @@ struct ComparisonEngineTests {
         let prompts = mock.recordedRequests.map(\.prompt)
         try #require(prompts.count == 2)
         #expect(!prompts[0].contains("Think very hard."), "baseline arm must not get the CoT suffix")
-        #expect(prompts[1].hasSuffix("\n\nThink very hard."), "enhanced arm must append the configured CoT wording")
+        #expect(prompts[1].hasSuffix("\n\nThink very hard."),
+                "enhanced arm must append the configured CoT wording after a blank line")
         #expect(prompts[0].contains("What is $1+1$?"), "template embeds the problem")
         #expect(mock.recordedRequests[0].sampling == .greedy, "baseline is the out-of-the-box greedy call")
 

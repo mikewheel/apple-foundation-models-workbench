@@ -14,14 +14,21 @@ struct RunView: View {
                 if case .running(let progress) = model.runState {
                     content(progress)
                 } else {
-                    // Brief moment between the last row and the finished sheet.
+                    // Brief moment between the last row and the results push.
                     ProgressView("Finishing up…")
                 }
             }
             .navigationTitle("Running")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        model.showRunSheet = false
+                    } label: {
+                        Label("Hide", systemImage: "chevron.down")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Stop", role: .destructive) { confirmStop = true }
                 }
             }
@@ -38,7 +45,6 @@ struct RunView: View {
                 Text("The problem in flight finishes first; everything graded so far is saved.")
             }
         }
-        .interactiveDismissDisabled()
     }
 
     @ViewBuilder
@@ -81,6 +87,11 @@ struct RunView: View {
                 TelemetryStrip()
 
                 Text(model.config.summary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
+                Label("Hide this screen anytime — the run keeps going.",
+                      systemImage: "info.circle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

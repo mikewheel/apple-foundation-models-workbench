@@ -77,11 +77,16 @@ final class AppModel {
     enum RunState {
         case idle
         case running(RunProgress)
-        case finished(ComparisonRun)
         case failed(String)
     }
 
     private(set) var runState: RunState = .idle
+    /// Whether the full-screen run view is showing. The run itself is
+    /// independent of this — hiding the screen keeps the run going.
+    var showRunSheet = false
+    /// Set when a run finishes so the home screen can push straight into the
+    /// results; cleared once consumed.
+    var lastFinishedRunID: UUID?
     private var runTask: Task<Void, Never>?
     private var stopper: RunStopper?
 
@@ -99,7 +104,11 @@ final class AppModel {
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.configKey),
-           let saved = try? JSONDecoder().decode(TechniqueConfig.self, from: data) {
+           var saved = try? JSONDecoder().decode(TechniqueConfig.self, from: data) {
+            // Migration: cotPrompt used to be stored suffix-style with a
+            // leading blank line; it is now the bare instruction.
+            saved.cotPrompt = saved.cotPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            if saved.cotPrompt.isEmpty { saved.cotPrompt = TechniqueConfig().cotPrompt }
             config = saved
         } else {
             config = TechniqueConfig()
@@ -140,6 +149,7 @@ final class AppModel {
         self.stopper = stopper
         var progress = RunProgress(total: problems.count, startedAt: .now)
         runState = .running(progress)
+        showRunSheet = true
         UIApplication.shared.isIdleTimerDisabled = true
 
         let config = self.config
@@ -168,12 +178,15 @@ final class AppModel {
                     case .finished(let run):
                         try? ComparisonStore.save(run)
                         self.refreshSavedRuns()
-                        self.runState = .finished(run)
+                        self.runState = .idle
+                        self.showRunSheet = false
+                        self.lastFinishedRunID = run.id
                     }
                 }
             } catch {
                 await MainActor.run {
                     self?.runState = .failed(error.localizedDescription)
+                    self?.showRunSheet = false
                 }
             }
         }

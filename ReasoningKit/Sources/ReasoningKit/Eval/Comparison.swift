@@ -17,7 +17,10 @@ public struct TechniqueConfig: Codable, Sendable, Equatable {
     public var promptVariant: PromptVariant
     /// Append a chain-of-thought instruction to the rendered prompt.
     public var cotEnabled: Bool
-    /// The CoT wording (editable in the app; default is the book's).
+    /// The CoT wording as a bare instruction (editable in the app; default is
+    /// the book's). Stored WITHOUT the separating blank line — the engine
+    /// prepends "\n\n" when composing, so a text field never shows leading
+    /// whitespace.
     public var cotPrompt: String
 
     // Sampling (used by self-consistency / best-of-N candidate generation).
@@ -47,7 +50,7 @@ public struct TechniqueConfig: Codable, Sendable, Equatable {
     public init(
         promptVariant: PromptVariant = .bookDefault,
         cotEnabled: Bool = true,
-        cotPrompt: String = PromptTemplates.cotSuffix,
+        cotPrompt: String = PromptTemplates.cotInstruction,
         temperature: Double = 0.8,
         topP: Double = 0.9,
         baseSeed: UInt64 = 0,
@@ -391,7 +394,9 @@ public struct ComparisonEngine: Sendable {
 
         var prompt = PromptTemplates.math(question: problem.problem, variant: config.promptVariant)
         if config.cotEnabled {
-            prompt += config.cotPrompt
+            // The book separates the instruction from the prompt with a blank
+            // line (p. 100); the config stores only the editable wording.
+            prompt += "\n\n" + config.cotPrompt
             trace.append("chain-of-thought suffix appended")
         }
 

@@ -30,9 +30,9 @@ struct ConfigView: View {
                         TextField("Instruction", text: $model.config.cotPrompt, axis: .vertical)
                             .font(.callout.monospaced())
                             .lineLimit(2...4)
-                        if model.config.cotPrompt != PromptTemplates.cotSuffix {
+                        if model.config.cotPrompt != PromptTemplates.cotInstruction {
                             Button("Restore the book's wording") {
-                                model.config.cotPrompt = PromptTemplates.cotSuffix
+                                model.config.cotPrompt = PromptTemplates.cotInstruction
                             }
                             .font(.footnote)
                         }
