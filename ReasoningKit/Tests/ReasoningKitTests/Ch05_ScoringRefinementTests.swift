@@ -4,24 +4,14 @@ import Testing
 
 /// Chapter 5 — Inference-time scaling via self-refinement (book pp. 136–178).
 ///
-/// Two scorers (heuristic §5.2, model-confidence logprob §5.4), then the §5.7
-/// critique→refine loop with the Listing 5.12 accept rule. Track A never gets
-/// logprob scoring — that asymmetry is a finding, not a bug (ch. 5 amendment).
-/// Plan section: REASONING_MODEL_TDD_PLAN.md, "Chapter 5" (lines 263–290).
+/// The heuristic scorer (§5.2) and the §5.7 critique→refine loop with the
+/// Listing 5.12 accept rule both run on Apple's shipped model: they read only
+/// text. The book's second scorer — model confidence via teacher-forced mean
+/// logprob (§5.4) — does not, because Foundation Models exposes no per-token
+/// probabilities. Its absence is tested rather than ignored: requesting it must
+/// throw `CapabilityError.logprobUnsupported`.
 @Suite("Chapter 5 — Scoring + self-refinement")
 struct Ch05_ScoringRefinementTests {
-
-    // MARK: - Helpers
-
-    /// Builds one synthetic "logits" row that is already a log-probability
-    /// distribution (values are ln p, so softmax is the identity in spirit):
-    /// `row[hot] = ln(p)`, and the remaining `vocab - 1` entries share the
-    /// leftover mass equally (`ln((1-p)/(vocab-1))`), so exp-sum is exactly 1.
-    private static func logProbRow(vocab: Int, hot: Int, p: Double) -> [Double] {
-        var row = [Double](repeating: log((1.0 - p) / Double(vocab - 1)), count: vocab)
-        row[hot] = log(p)
-        return row
-    }
 
     // MARK: - Heuristic scorer (book §5.2)
 
@@ -76,61 +66,10 @@ struct Ch05_ScoringRefinementTests {
                 "brevity-induced gap must never exceed brevityWeight (1.5)")
     }
 
-    // MARK: - Logprob scorer math (book §5.4)
+    // MARK: - Scorer capability boundary (book §5.4)
 
-    /// Plan ch. 5 test 3; book §5.4. This test exists to catch the
-    /// `promptLen-1` shift: positions `promptLen-1` … `end-1` predict tokens
-    /// `promptLen` … `end`. Vocab 5, tokens [0,1,2,3,4], promptLength 2, so
-    /// the answer is tokens 2,3,4 and the correct reads are row1[2], row2[3],
-    /// row3[4]. Row 0 is POISONED (row0[2] = ln 0.9) so any off-by-one shift
-    /// changes the result instead of silently agreeing.
-    @Test(.tags(.unit))
-    func logprobIndexingOnSyntheticLogits() throws {
-        let vocab = 5
-        let tokens = [0, 1, 2, 3, 4]
-        let promptLength = 2
-
-        // Row i holds next-token log-probs after consuming tokens[0...i];
-        // every row's exp-sum is exactly 1.
-        let rows: [[Double]] = [
-            Self.logProbRow(vocab: vocab, hot: 2, p: 0.9),    // row0: poison for shifted reads
-            Self.logProbRow(vocab: vocab, hot: 2, p: 0.5),    // row1 predicts token 2
-            Self.logProbRow(vocab: vocab, hot: 3, p: 0.25),   // row2 predicts token 3
-            Self.logProbRow(vocab: vocab, hot: 4, p: 0.125),  // row3 predicts token 4
-        ]
-
-        let perToken = try TeacherForcedScoring.answerTokenLogprobs(
-            allPositionLogits: rows,
-            tokens: tokens,
-            promptLength: promptLength)
-
-        try #require(perToken.count == 3, "one logprob per answer token (tokens 2,3,4)")
-        #expect(abs(perToken[0] - log(0.5)) < 1e-9, "answer token 2 read from row1")
-        #expect(abs(perToken[1] - log(0.25)) < 1e-9, "answer token 3 read from row2")
-        #expect(abs(perToken[2] - log(0.125)) < 1e-9, "answer token 4 read from row3")
-
-        // (ln 0.5 + ln 0.25 + ln 0.125) / 3 == ln 0.25
-        let mean = try TeacherForcedScoring.meanLogprob(perToken)
-        #expect(abs(mean - (-1.3862943611198906)) < 1e-9,
-                "mean answer logprob must equal ln(0.25) to 1e-9")
-    }
-
-    /// Plan ch. 5 test 4. Ties chapter 5's length-normalized mean to chapter
-    /// 6's sequence-level sum on the same synthetic per-token vector:
-    /// mean × count == sum (the RL loss must NOT length-normalize — book ch. 6).
-    @Test(.tags(.unit))
-    func logprobMeanTimesLengthEqualsSum() throws {
-        let perToken = [log(0.5), log(0.25), log(0.125)]
-
-        let mean = try TeacherForcedScoring.meanLogprob(perToken)
-        let sum = try TeacherForcedScoring.summedLogprob(perToken)
-
-        #expect(abs(mean * Double(perToken.count) - sum) < 1e-9,
-                "meanLogprob(x) * count must equal summedLogprob(x)")
-    }
-
-    /// Plan ch. 5 test 5; ch. 5 amendment. Requesting `.logprob` scoring on a
-    /// Track-A-shaped backend (no `.logprobScoring` capability) must throw
+    /// Plan ch. 5 test 5. Requesting `.logprob` scoring on a backend without
+    /// the `.logprobScoring` capability (i.e. any backend here) must throw
     /// `CapabilityError.logprobUnsupported` — never silently degrade. Red
     /// today: the stub throws `ReasoningKitError.unimplemented`, which is not
     /// the expected error; goes green only when the real gate is implemented.
@@ -139,32 +78,6 @@ struct Ch05_ScoringRefinementTests {
         #expect(throws: CapabilityError.logprobUnsupported) {
             _ = try ScorerFactory.make(.logprob, backend: TrackAStubGenerator())
         }
-    }
-
-    /// Plan ch. 5 test 6. Parity: teacher-forced mean answer logprob on the
-    /// device artifact vs. the Mac-recorded golden (logprob_golden.json),
-    /// |device − golden| < 1e-2 (quantized-graph tolerance; tighten if the
-    /// observed drift is smaller). Pins `answerTokenLogprobs` + `meanLogprob`
-    /// directly against the fixture's (prompt, answer) pair.
-    @Test(
-        .tags(.device, .parity),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base),
-                 TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)),
-        .enabled(if: Fixtures.exists("logprob_golden.json"),
-                 Fixtures.skipMessage("logprob_golden.json")))
-    func deviceLogprobMatchesMacGolden() async throws {
-        let golden = try Fixtures.load(LogprobGoldenFixture.self, from: "logprob_golden.json")
-
-        let bundleURL = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
-        let model = try CoreAIBackend(bundleURL: bundleURL, id: .coreAI_qwen3_0_6b_base)
-
-        let promptTokens = try model.tokenizer.encode(golden.prompt)
-        let answerTokens = try model.tokenizer.encode(golden.answer)
-        let perToken = try await model.answerTokenLogprobs(prompt: promptTokens, answer: answerTokens)
-        let deviceMean = try TeacherForcedScoring.meanLogprob(perToken)
-
-        #expect(abs(deviceMean - golden.meanLogprob) < 1e-2,
-                "device mean answer logprob must match the Mac golden within 1e-2")
     }
 
     // MARK: - Critique / refine prompts (book §5.7, Listings 5.10–5.11)
@@ -267,64 +180,38 @@ struct Ch05_ScoringRefinementTests {
     }
 
     /// Plan ch. 5 test 10. One MATH problem through the full §5.7 loop on
-    /// both tracks: Track A (Apple FM) with the heuristic scorer — `.logprob`
-    /// is capability-gated there — and Track B (Core AI base artifact) with
-    /// the logprob scorer. The outcome must carry per-iteration scores in its
-    /// steps, and a RunLogger entry must be persisted per track.
+    /// Apple's shipped model with the heuristic scorer. The outcome must carry
+    /// per-iteration scores in its steps, and a RunLogger entry must persist.
     @Test(
         .tags(.device, .heavy),
         .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
-        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base),
-                 TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)))
-    func selfRefinementEndToEndBothTracks() async throws {
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
+    func selfRefinementEndToEnd() async throws {
         let problem = try #require(try MathDataset.dev25().first, "dev25 must be bundled")
 
-        // Track A: heuristic scorer (the only capability-honest choice there).
-        let runnerA = SelfRefinementRunner(config: RefinementConfig(iterations: 2, scorer: .heuristic))
-        let outcomeA = try await runnerA.run(
+        // The heuristic scorer is the only capability-honest choice here:
+        // `.logprob` would throw (see logprobScorerCapabilityGated).
+        let runner = SelfRefinementRunner(config: RefinementConfig(iterations: 2, scorer: .heuristic))
+        let outcome = try await runner.run(
             question: problem.problem,
             generator: AppleFMBackend(),
             scorer: HeuristicScorer())
-        #expect(!outcomeA.steps.isEmpty, "Track A outcome must carry per-iteration steps")
-        #expect(outcomeA.steps.allSatisfy { $0.score.isFinite },
-                "Track A: every refinement step must record a finite score")
+        #expect(!outcome.steps.isEmpty, "outcome must carry per-iteration steps")
+        #expect(outcome.steps.allSatisfy { $0.score.isFinite },
+                "every refinement step must record a finite score")
 
-        let logURLA = try await RunLogger.shared.log(RunLogEntry(
-            label: "ch05.selfRefinement.trackA",
+        let logURL = try await RunLogger.shared.log(RunLogEntry(
+            label: "ch05.selfRefinement",
             backend: .appleFM,
             timestamp: Date(),
-            text: outcomeA.finalAnswer,
+            text: outcome.finalAnswer,
             tokenCount: nil,
             wallTime: 0,
             tokensPerSecond: nil,
             sampling: .greedy))
-        #expect(FileManager.default.fileExists(atPath: logURLA.path),
-                "Track A run log entry must be persisted")
+        #expect(FileManager.default.fileExists(atPath: logURL.path),
+                "run log entry must be persisted")
 
-        // Track B: logprob scorer over the open-weights artifact.
-        let bundleURL = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
-        let model = try CoreAIBackend(bundleURL: bundleURL, id: .coreAI_qwen3_0_6b_base)
-        let runnerB = SelfRefinementRunner(config: RefinementConfig(iterations: 2, scorer: .logprob))
-        let outcomeB = try await runnerB.run(
-            question: problem.problem,
-            generator: model,
-            scorer: LogprobScorer(model: model))
-        #expect(!outcomeB.steps.isEmpty, "Track B outcome must carry per-iteration steps")
-        #expect(outcomeB.steps.allSatisfy { $0.score.isFinite },
-                "Track B: every refinement step must record a finite score")
-
-        let logURLB = try await RunLogger.shared.log(RunLogEntry(
-            label: "ch05.selfRefinement.trackB",
-            backend: .coreAI_qwen3_0_6b_base,
-            timestamp: Date(),
-            text: outcomeB.finalAnswer,
-            tokenCount: nil,
-            wallTime: 0,
-            tokensPerSecond: nil,
-            sampling: .greedy))
-        #expect(FileManager.default.fileExists(atPath: logURLB.path),
-                "Track B run log entry must be persisted")
     }
 
     // MARK: - Exercises 5.1–5.5
@@ -378,58 +265,50 @@ struct Ch05_ScoringRefinementTests {
         #expect(abs(selection.score - (-0.5)) < 1e-12, "returned score must be the max score itself")
     }
 
-    /// Exercises 5.2/5.4, device leg (plan ch. 5 exercises). Best-of-N (N=3)
-    /// on one dev25 problem, once per scorer kind — heuristic, and logprob on
-    /// Track B (the only track that honestly has it). Each scorer must yield
-    /// a selection and a persisted run-log entry. Candidates are sampled with
-    /// fixed distinct seeds (ch. 5 amendment: seeds replace CPU pinning).
+    /// Exercise 5.2, device leg (plan ch. 5 exercises). Best-of-N (N=3) on one
+    /// dev25 problem with the heuristic scorer — the book's Exercise 5.4
+    /// logprob variant has no counterpart here. The run must yield a selection
+    /// and a persisted run-log entry. Candidates are sampled with
+    /// fixed distinct seeds (ch. 5 amendment: seeds replace the book's CPU
+    /// pinning as the reproducibility handle).
     @Test(
         .tags(.device, .heavy),
         .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
-        .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base),
-                 TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)))
-    func bestOfNDev25PerScorer() async throws {
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
+    func bestOfNDev25() async throws {
         let problem = try #require(try MathDataset.dev25().first, "dev25 must be bundled")
+        let backend = AppleFMBackend()
 
-        let bundleURL = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
-        let model = try CoreAIBackend(bundleURL: bundleURL, id: .coreAI_qwen3_0_6b_base)
-
-        // N=3 candidates, fixed distinct seeds for re-runnability.
+        // N=3 candidates, fixed distinct seeds for re-runnability. Seeds are
+        // the reproducibility handle Foundation Models does give us.
         var candidates: [String] = []
         for i in 0..<3 {
-            let result = try await model.generate(GenerationRequest(
+            let result = try await backend.generate(GenerationRequest(
                 prompt: PromptTemplates.mathBoxed(question: problem.problem),
                 sampling: .sampled(temperature: 0.8, topP: 0.9, seed: UInt64(i + 1)),
                 maxNewTokens: 512))
             candidates.append(result.text)
         }
 
-        let scorers: [(kind: ScorerKind, scorer: any AnswerScorer)] = [
-            (.heuristic, HeuristicScorer()),
-            (.logprob, LogprobScorer(model: model)),
-        ]
-        for (kind, scorer) in scorers {
-            let selection = try await BestOfN.select(
-                candidates: candidates,
-                question: problem.problem,
-                scorer: scorer)
-            #expect((0..<candidates.count).contains(selection.index),
-                    "\(kind.rawValue): selection must index a real candidate")
-            #expect(selection.score.isFinite,
-                    "\(kind.rawValue): selection must carry a finite score")
+        let selection = try await BestOfN.select(
+            candidates: candidates,
+            question: problem.problem,
+            scorer: HeuristicScorer())
+        #expect((0..<candidates.count).contains(selection.index),
+                "selection must index a real candidate")
+        #expect(selection.score.isFinite, "selection must carry a finite score")
 
-            let logURL = try await RunLogger.shared.log(RunLogEntry(
-                label: "ch05.bestOfN.\(kind.rawValue)",
-                backend: .coreAI_qwen3_0_6b_base,
-                timestamp: Date(),
-                text: candidates[selection.index],
-                tokenCount: nil,
-                wallTime: 0,
-                tokensPerSecond: nil,
-                sampling: .greedy))
-            #expect(FileManager.default.fileExists(atPath: logURL.path),
-                    "\(kind.rawValue): run log entry must be persisted")
-        }
+        let logURL = try await RunLogger.shared.log(RunLogEntry(
+            label: "ch05.bestOfN.heuristic",
+            backend: .appleFM,
+            timestamp: Date(),
+            text: candidates[selection.index],
+            tokenCount: nil,
+            wallTime: 0,
+            tokensPerSecond: nil,
+            sampling: .greedy))
+        #expect(FileManager.default.fileExists(atPath: logURL.path),
+                "run log entry must be persisted")
     }
 
     /// Exercise 5.5 (plan ch. 5 exercises). Experiment configs must round-trip

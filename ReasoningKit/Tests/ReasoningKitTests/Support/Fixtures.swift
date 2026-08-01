@@ -55,6 +55,18 @@ struct TokenizerCaseFixture: Codable {
     var ids: [Int]
 }
 
+/// greedy_golden_qwen3base.json: prompt → first 32 greedy token IDs from the
+/// exported artifact on the Mac (never the PyTorch bf16 model — plan §6.1).
+struct GreedyGoldenFixture: Codable {
+    var prompt: String
+    var tokenIDs: [Int]
+
+    enum CodingKeys: String, CodingKey {
+        case prompt
+        case tokenIDs = "token_ids"
+    }
+}
+
 /// verifier_corpus.json: (model_answer, ground_truth, verdict) triples where
 /// verdict is the book's grade_answer output.
 struct VerifierCorpusEntry: Codable {
@@ -66,71 +78,5 @@ struct VerifierCorpusEntry: Codable {
         case modelAnswer = "model_answer"
         case groundTruth = "ground_truth"
         case verdict
-    }
-}
-
-/// greedy_golden_qwen3base.json: prompt → first 32 greedy token IDs from the
-/// exported artifact on the Mac (never the PyTorch bf16 model — plan §3/§6.1).
-struct GreedyGoldenFixture: Codable {
-    var prompt: String
-    var tokenIDs: [Int]
-
-    enum CodingKeys: String, CodingKey {
-        case prompt
-        case tokenIDs = "token_ids"
-    }
-}
-
-/// logprob_golden.json: (prompt, answer) → mean and summed answer logprobs
-/// from the exported artifact on the Mac.
-struct LogprobGoldenFixture: Codable {
-    var prompt: String
-    var answer: String
-    var meanLogprob: Double
-    var sumLogprob: Double
-
-    enum CodingKeys: String, CodingKey {
-        case prompt, answer
-        case meanLogprob = "mean_logprob"
-        case sumLogprob = "sum_logprob"
-    }
-}
-
-/// sft_render_fixture.json: one chapter-8 training example fully rendered
-/// through the chat template.
-struct SFTRenderFixture: Codable {
-    var question: String
-    var thinking: String
-    var content: String
-    var tokenIDs: [Int]
-    var promptLen: Int
-
-    enum CodingKeys: String, CodingKey {
-        case question, thinking, content
-        case tokenIDs = "token_ids"
-        case promptLen = "prompt_len"
-    }
-}
-
-/// val_loss_golden.json: recorded chapter-8 validation examples plus the
-/// Mac-computed base-model mean answer-token CE over them (Ch08 test 8).
-struct ValLossGoldenFixture: Codable {
-    var examples: [SFTExample]
-    var meanCE: Double
-}
-
-/// think_tag_tokens.json: reasoning-variant tokenizer's single-token IDs for
-/// the think tags (Ch07 test 5's precondition data).
-struct ThinkTagFixture: Codable {
-    var openText: String
-    var closeText: String
-    var openID: Int
-    var closeID: Int
-
-    enum CodingKeys: String, CodingKey {
-        case openText = "open_text"
-        case closeText = "close_text"
-        case openID = "open_id"
-        case closeID = "close_id"
     }
 }
