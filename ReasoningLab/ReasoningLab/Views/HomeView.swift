@@ -46,6 +46,13 @@ struct HomeView: View {
                         }
                     }
                     .buttonStyle(.plain)
+
+                    NavigationLink {
+                        GuideView()
+                    } label: {
+                        Label("What do these techniques do?", systemImage: "questionmark.circle")
+                            .font(.callout)
+                    }
                 }
 
                 Section {

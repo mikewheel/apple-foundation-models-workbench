@@ -126,6 +126,13 @@ struct ConfigView: View {
             .navigationTitle("Enhancements")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        GuideView()
+                    } label: {
+                        Label("Guide", systemImage: "questionmark.circle")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
