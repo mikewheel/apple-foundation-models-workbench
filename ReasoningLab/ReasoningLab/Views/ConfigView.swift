@@ -30,7 +30,7 @@ struct ConfigView: View {
                             .font(.callout)
                     }
                 } footer: {
-                    Text(HomeView.attribution)
+                    HomeView.attributionText
                 }
 
                 // MARK: Prompt template

@@ -8,7 +8,7 @@ struct GuideView: View {
     var body: some View {
         List {
             Section {
-                Text(HomeView.attribution)
+                HomeView.attributionText
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -5,9 +5,18 @@ import ReasoningKit
 /// one button that matters. A hidden-but-running benchmark shows up as a
 /// live progress card; a freshly finished run pushes straight into results.
 struct HomeView: View {
-    /// Shown here and in the guide so the recurring "the book" references
-    /// throughout the app have a clear source.
-    static let attribution = "Techniques and evaluation method inspired by Build a Reasoning Model (From Scratch) by Sebastian Raschka."
+    /// Shown here, in the guide, and in the config screen so the recurring
+    /// "the book" references throughout the app have a clear source.
+    static let attributionMarkdown = "Techniques and evaluation method implemented according to *Build a Reasoning Model (From Scratch)* by Sebastian Raschka."
+
+    /// The attribution with its title italicised. Falls back to the raw string
+    /// if the markdown ever fails to parse, rather than dropping the credit.
+    static var attributionText: Text {
+        if let attributed = try? AttributedString(markdown: attributionMarkdown) {
+            return Text(attributed)
+        }
+        return Text(attributionMarkdown)
+    }
 
     @Environment(AppModel.self) private var model
     @State private var showConfig = false
@@ -17,6 +26,14 @@ struct HomeView: View {
         @Bindable var model = model
         NavigationStack(path: $navPath) {
             List {
+                Section {
+                    Self.attributionText
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 8, trailing: 20))
+                }
+
                 if let reason = model.availability.reason {
                     Section {
                         Label(reason, systemImage: "exclamationmark.triangle.fill")
@@ -93,13 +110,6 @@ struct HomeView: View {
                     } footer: {
                         Text("Runs the plain out-of-the-box model and your enhanced pipeline side by side on every problem, grading both with the book's verifier.")
                     }
-                }
-
-                Section {
-                    Text(Self.attribution)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
                 }
 
                 if let resumable = model.savedRuns.first(where: model.isResumable), !model.isRunning {
