@@ -6,7 +6,7 @@ import Testing
 ///
 /// Covers: tokenizer round-trips and reference-ID parity (book §2.2–2.4,
 /// exercise 2.1), the autoregressive greedy loop with EOS / max-token stopping
-/// (book §2.6–2.7), streaming, the stats helper (book §2.8), KV-cache
+/// (book §2.6–2.7), streaming, the stats helper (book §2.7, Listing 2.3), KV-cache
 /// correctness restated as prefill-equivalence for a stateful exported graph,
 /// cold-vs-warm load as the `torch.compile` analog, Track-A determinism and
 /// truncation behavior, and exercise 2.2's cross-device divergence probe.
@@ -99,9 +99,9 @@ struct Ch02_GenerationTests {
         #expect(tokens == golden.tokenIDs, "greedy decode diverged from Mac golden (zero tolerance; see doc comment for the sanctioned relaxation)")
     }
 
-    // MARK: - KV-cache correctness (book §2.9; plan Ch02 item 4)
+    // MARK: - KV-cache correctness (book §2.8; plan Ch02 item 4)
 
-    /// Plan Ch02 item 4: the book's KV-cache-correctness claim (§2.9),
+    /// Plan Ch02 item 4: the book's KV-cache-correctness claim (§2.8),
     /// restated for a stateful graph — the exported iOS graph *is* stateful,
     /// so cache correctness becomes prefill-equivalence: logits of
     /// `prefill(p + [t])` must match `prefill(p)` then `decodeStep(t)` to
@@ -161,7 +161,7 @@ struct Ch02_GenerationTests {
         #expect(tokens.count == 8, "loop must generate exactly maxNewTokens (8), got \(tokens.count)")
     }
 
-    // MARK: - Streaming and stats (book §2.7–2.8; plan Ch02 items 7–8)
+    // MARK: - Streaming and stats (book §2.7; plan Ch02 items 7–8)
 
     /// Plan Ch02 item 7 (book §2.7's streaming greedy generate). At least one
     /// `.token` event must arrive before `.completed`, and the number of
@@ -200,7 +200,7 @@ struct Ch02_GenerationTests {
         #expect(tokenIndices.count == result.tokenCount, ".token event count (\(tokenIndices.count)) must equal the completed result's tokenCount (\(String(describing: result.tokenCount)))")
     }
 
-    /// Plan Ch02 item 8 (book §2.8's stats helper). A 64-token greedy run
+    /// Plan Ch02 item 8 (book §2.7's stats helper, Listing 2.3). A 64-token greedy run
     /// must report `tokensPerSecond > 0` and `wallTime > 0`, then log via
     /// `RunLogger`. NO absolute throughput thresholds — thermal variance
     /// makes them flaky; the phone-vs-Mac-vs-book-table comparison is
@@ -221,9 +221,9 @@ struct Ch02_GenerationTests {
         _ = try await RunLogger.shared.log(result: result, label: "ch02.stats")
     }
 
-    // MARK: - Cold vs warm load (book §2.10 torch.compile analog; plan Ch02 item 9)
+    // MARK: - Cold vs warm load (book §2.9 torch.compile analog; plan Ch02 item 9)
 
-    /// Plan Ch02 item 9: `torch.compile` (book §2.10) maps to Core AI
+    /// Plan Ch02 item 9: `torch.compile` (book §2.9) maps to Core AI
     /// ahead-of-time compilation / on-device specialization, so the analog
     /// experiment is cold-load vs warm-load time in-process. Informational —
     /// equality is allowed.

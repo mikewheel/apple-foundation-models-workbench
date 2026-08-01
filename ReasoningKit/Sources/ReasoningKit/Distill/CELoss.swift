@@ -8,10 +8,9 @@ import Foundation
 /// capability at all (ch. 8 amendment).
 public enum CrossEntropy {
     /// Index of the first scored logit row: max(promptLength - 1, 0).
-    /// Stubbed with a sentinel (Int.min) so tests fail red rather than
-    /// accidentally passing on a hand-rolled duplicate of the formula.
-    public static func firstScoredLogitIndex(promptLength: Int) -> Int {
-        Int.min // TODO: max(promptLength - 1, 0) — implement in chapter 8
+    public static func firstScoredLogitIndex(promptLength: Int) throws -> Int {
+        // TODO: max(promptLength - 1, 0) — implement in chapter 8.
+        throw ReasoningKitError.unimplemented(#function)
     }
 
     /// Mean answer-only CE over one example. `allPositionLogits[i]` are the

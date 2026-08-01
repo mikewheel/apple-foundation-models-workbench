@@ -23,6 +23,10 @@ public enum ModelStore {
             return "Run `tools/export_model.sh base` (uv run coreai.llm.export Qwen/Qwen3-0.6B --platform iOS) and copy the bundle into \(searchDirectories.map(\.path).joined(separator: " or ")), named \(id.rawValue).aimodel."
         case .coreAI_qwen3_0_6b_reasoning:
             return "Run `tools/export_model.sh reasoning` (uv run coreai.llm.export Qwen/Qwen3-0.6B --platform iOS, reasoning-variant tokenizer) and copy the bundle into \(searchDirectories.map(\.path).joined(separator: " or ")), named \(id.rawValue).aimodel."
+        case .coreAI_qwen3_0_6b_rlvr:
+            return "Train on the Mac with the book's ch. 6 code, then run `tools/export_checkpoint.py` (state_dict → HF → coreai.llm.export) and copy the bundle into \(searchDirectories.map(\.path).joined(separator: " or ")), named \(id.rawValue).aimodel."
+        case .coreAI_qwen3_0_6b_distilled:
+            return "Run the ch. 8 Mac SFT, then `tools/export_checkpoint.py` (state_dict → HF → coreai.llm.export, reasoning tokenizer) and copy the bundle into \(searchDirectories.map(\.path).joined(separator: " or ")), named \(id.rawValue).aimodel."
         }
     }
 

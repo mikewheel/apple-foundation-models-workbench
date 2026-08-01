@@ -62,7 +62,12 @@ public actor CoreAIBackend: TokenLevelModel {
     }
 
     public func resetState() async {
-        // No state yet; becomes a KV-cache reset once the graph is wired up.
+        // No state yet. The protocol signature is non-throwing, so this
+        // cannot signal "unimplemented" like the other stubs (R3 exception):
+        // it MUST be implemented in the same change as `init(bundleURL:)` —
+        // once loading works, a silent no-op here would corrupt every
+        // prefill-equivalence and multi-run test through stale KV state.
+        // TODO(R2): reset the stateful decoder graph when init lands.
     }
 
     public func answerTokenLogprobs(prompt: [Int], answer: [Int]) async throws -> [Double] {

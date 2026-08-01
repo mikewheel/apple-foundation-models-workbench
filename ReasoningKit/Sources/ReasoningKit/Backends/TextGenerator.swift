@@ -10,6 +10,12 @@ public enum BackendID: String, Codable, Sendable, CaseIterable, Hashable {
     case appleFM
     case coreAI_qwen3_0_6b_base
     case coreAI_qwen3_0_6b_reasoning
+    /// A Mac-trained RLVR checkpoint exported back to the device (ch. 6
+    /// amendment (c)); the concrete step number lives in the artifact name.
+    case coreAI_qwen3_0_6b_rlvr
+    /// The chapter 8 distilled student checkpoint — the project's
+    /// definition-of-done artifact (milestone tests 8.9/8.10).
+    case coreAI_qwen3_0_6b_distilled
 }
 
 /// What a backend can honestly do. `BackendRegistry` pins these per backend;
@@ -48,6 +54,8 @@ public enum BackendRegistry {
         .appleFM: [.sampledDecoding, .seededSampling],
         .coreAI_qwen3_0_6b_base: .full,
         .coreAI_qwen3_0_6b_reasoning: .full,
+        .coreAI_qwen3_0_6b_rlvr: .full,
+        .coreAI_qwen3_0_6b_distilled: .full,
     ]
 
     public static func capabilities(for id: BackendID) -> BackendCapabilities {

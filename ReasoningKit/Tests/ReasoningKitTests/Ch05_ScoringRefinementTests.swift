@@ -55,7 +55,10 @@ struct Ch05_ScoringRefinementTests {
     /// breaks ties *within* a tier: two boxed answers, ~100 vs ~1000 chars,
     /// shorter strictly higher. The brevity-induced gap is bounded by
     /// `HeuristicScorer.brevityWeight` (1.5), so brevity alone can never
-    /// outrank the box-vs-number tier gap.
+    /// outrank the full `boxedBonus` (2.0) a boxed answer holds over
+    /// unparseable prose — though at extreme length differences it CAN exceed
+    /// the 1.0 box-vs-bare-number gap; the assertions below pin only the
+    /// claims that hold.
     @Test(.tags(.unit))
     func heuristicBrevityBreaksTies() async throws {
         let shortAnswer = String(repeating: "a", count: 90) + " \\boxed{7}"   // 100 chars

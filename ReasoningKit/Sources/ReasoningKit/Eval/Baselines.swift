@@ -9,6 +9,11 @@ public struct BaselineRecord: Sendable, Codable, Equatable {
     public var dataset: String
     public var sampling: SamplingSpec
     public var promptVariant: PromptVariant
+    /// Distinguishes runs the other fields can't — e.g. "cot" for a run with
+    /// the chapter 4 CoT suffix appended, "" for the plain template. Without
+    /// this, a CoT record would be field-identical to the ch. 3 greedy
+    /// baseline and shadow it for `latest(backend:dataset:)` consumers.
+    public var label: String
     public var accuracy: Double
     public var avgResponseLength: Double
     public var recordedAt: Date
@@ -18,6 +23,7 @@ public struct BaselineRecord: Sendable, Codable, Equatable {
         dataset: String,
         sampling: SamplingSpec,
         promptVariant: PromptVariant,
+        label: String = "",
         accuracy: Double,
         avgResponseLength: Double,
         recordedAt: Date
@@ -26,6 +32,7 @@ public struct BaselineRecord: Sendable, Codable, Equatable {
         self.dataset = dataset
         self.sampling = sampling
         self.promptVariant = promptVariant
+        self.label = label
         self.accuracy = accuracy
         self.avgResponseLength = avgResponseLength
         self.recordedAt = recordedAt

@@ -112,6 +112,13 @@ struct SFTRenderFixture: Codable {
     }
 }
 
+/// val_loss_golden.json: recorded chapter-8 validation examples plus the
+/// Mac-computed base-model mean answer-token CE over them (Ch08 test 8).
+struct ValLossGoldenFixture: Codable {
+    var examples: [SFTExample]
+    var meanCE: Double
+}
+
 /// think_tag_tokens.json: reasoning-variant tokenizer's single-token IDs for
 /// the think tags (Ch07 test 5's precondition data).
 struct ThinkTagFixture: Codable {

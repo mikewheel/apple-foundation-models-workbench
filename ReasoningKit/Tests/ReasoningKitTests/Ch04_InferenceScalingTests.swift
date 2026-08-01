@@ -286,6 +286,8 @@ struct Ch04_InferenceScalingTests {
                 #expect(sample.seed == config.baseSeed + UInt64(i) + 1,
                         "\(track) sample \(i): book seed rule seed+i+1 (Listing 4.17)")
                 #expect(!sample.text.isEmpty, "\(track) sample \(i): raw text recorded")
+                #expect(!sample.extracted.isEmpty, "\(track) sample \(i): extracted answer recorded")
+                #expect(!sample.voteKey.isEmpty, "\(track) sample \(i): vote key recorded")
             }
             let seeds = result.samples.compactMap(\.seed)
             #expect(Set(seeds).count == k, "\(track): per-sample seeds are distinct")
@@ -306,6 +308,13 @@ struct Ch04_InferenceScalingTests {
         let expectedSeeds: [UInt64?] = [1, 2, 3, 4, 5]
         #expect(mock.recordedRequests.map(\.sampling.seed) == expectedSeeds,
                 "distinct seeds base+i+1 must reach the generator's request API")
+        // The mock track is fully deterministic — every scripted answer is
+        // \boxed{15} — so the pipeline's per-sample fields and the vote have
+        // exact expected values, not just non-emptiness.
+        #expect(mockResult.samples.allSatisfy { $0.extracted == "15" && $0.voteKey == "15" },
+                "mock: extraction + normalized vote key for \\boxed{15}")
+        #expect(mockResult.winner == "15", "mock: unanimous vote must produce a winner")
+        #expect(mockResult.counts["15"] == 5, "mock: all five votes pool under one key")
 
         // Track A: Apple Foundation Models.
         let trackA = AppleFMBackend()
@@ -377,11 +386,16 @@ struct Ch04_InferenceScalingTests {
 
         let prior = try Baselines.records(backend: .coreAI_qwen3_0_6b_base, dataset: "dev25")
 
+        // `label` is what distinguishes this record from the ch. 3 greedy
+        // baseline — every other field is identical (the CoT suffix is not a
+        // PromptVariant), so without it the CoT record would shadow the plain
+        // baseline for `Baselines.latest` consumers.
         let record = BaselineRecord(
             backend: .coreAI_qwen3_0_6b_base,
             dataset: "dev25",
             sampling: .greedy,
             promptVariant: .bookDefault,
+            label: "cot",
             accuracy: report.accuracy,
             avgResponseLength: report.avgResponseLength,
             recordedAt: Date())
@@ -395,6 +409,8 @@ struct Ch04_InferenceScalingTests {
                 "the appended record carries the CoT run's accuracy")
         #expect(after.last?.avgResponseLength == report.avgResponseLength,
                 "the appended record carries the CoT run's mean response length")
+        #expect(after.last?.label == "cot",
+                "the appended record is retrievable AS the CoT run, not mistakable for the greedy baseline")
     }
 
     // MARK: - Exercise 4.2 (plan Ch04 exercises)

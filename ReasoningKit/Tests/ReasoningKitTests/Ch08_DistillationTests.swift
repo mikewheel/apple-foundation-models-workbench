@@ -35,13 +35,6 @@ struct Ch08_DistillationTests {
         [Double](repeating: Foundation.log(1.0 / Double(vocab)), count: vocab)
     }
 
-    /// Golden schema for `val_loss_golden.json` (Ch08 test 8): the recorded
-    /// validation examples plus the Mac-computed mean answer-token CE.
-    struct Ch08ValLossGolden: Codable {
-        var examples: [SFTExample]
-        var meanCE: Double
-    }
-
     // MARK: - 1. Trace formatting
 
     /// Ch08 test 1 (book ch. 8: format each example as
@@ -173,9 +166,9 @@ struct Ch08_DistillationTests {
 
     /// Ch08 test 6 (book: shift by one, compute CE only from position
     /// `max(promptLen−1, 0)` onward — loss on the teacher's tokens, not the
-    /// prompt). `firstScoredLogitIndex` is currently an Int.min sentinel, so
-    /// the table fails red rather than passing on a hand-rolled duplicate of
-    /// the formula. The 6-token toy then pins the token/target off-by-one.
+    /// prompt). The stub throws `unimplemented`, so the table fails red
+    /// rather than passing on a hand-rolled duplicate of the formula. The
+    /// 6-token toy then pins the token/target off-by-one.
     @Test(.tags(.unit))
     func answerOnlyMaskIndices() throws {
         let cases: [(promptLength: Int, expected: Int, label: String)] = [
@@ -185,7 +178,7 @@ struct Ch08_DistillationTests {
         ]
         for c in cases {
             #expect(
-                CrossEntropy.firstScoredLogitIndex(promptLength: c.promptLength) == c.expected,
+                try CrossEntropy.firstScoredLogitIndex(promptLength: c.promptLength) == c.expected,
                 "first scored logit index = max(promptLen−1, 0): \(c.label)")
         }
 
@@ -261,7 +254,7 @@ struct Ch08_DistillationTests {
         .enabled(if: TestEnvironment.coreAIArtifactAvailable(.coreAI_qwen3_0_6b_base), TestEnvironment.coreAISkipMessage(.coreAI_qwen3_0_6b_base)),
         .enabled(if: Fixtures.exists("val_loss_golden.json"), Fixtures.skipMessage("val_loss_golden.json")))
     func deviceValLossNearMacGolden() async throws {
-        let golden = try Fixtures.load(Ch08ValLossGolden.self, from: "val_loss_golden.json")
+        let golden = try Fixtures.load(ValLossGoldenFixture.self, from: "val_loss_golden.json")
         let bundleURL = try ModelStore.url(for: .coreAI_qwen3_0_6b_base)
         let model = try CoreAIBackend(bundleURL: bundleURL, id: .coreAI_qwen3_0_6b_base)
 
