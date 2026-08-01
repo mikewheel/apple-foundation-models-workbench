@@ -24,6 +24,36 @@ sim DEVICE="iPhone 17 Pro" CONFIG="Debug":
 test DEVICE="iPhone 17 Pro":
     tools/test.sh "{{DEVICE}}"
 
+# --- ReasoningLab (the reasoning demo app; ReasoningKit UI) ---
+
+# Build + install + launch ReasoningLab in the iOS 27 simulator.
+lab-sim DEVICE="iPhone 17 Pro" CONFIG="Debug":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-beta.app/Contents/Developer}"
+    xcrun simctl boot "{{DEVICE}}" 2>/dev/null || true
+    open -a Simulator
+    xcodebuild build -project ReasoningLab/ReasoningLab.xcodeproj -scheme ReasoningLab \
+      -configuration {{CONFIG}} -destination "platform=iOS Simulator,name={{DEVICE}},OS=27.0" \
+      -derivedDataPath ReasoningLab/build -quiet
+    APP=ReasoningLab/build/Build/Products/{{CONFIG}}-iphonesimulator/ReasoningLab.app
+    xcrun simctl install "{{DEVICE}}" "$APP"
+    xcrun simctl launch "{{DEVICE}}" dev.mbw.ReasoningLab
+
+# Build + install + launch ReasoningLab on a connected iPhone (Release).
+lab-flash CONFIG="Release":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-beta.app/Contents/Developer}"
+    DEVICE_ID="${POCKETLLM_DEVICE:-$(xcrun devicectl list devices --hide-headers 2>/dev/null | awk '/connected/ {print $NF; exit}')}"
+    if [ -z "$DEVICE_ID" ]; then echo "No connected device found (plug in + trust, or set POCKETLLM_DEVICE=<udid>)." >&2; exit 1; fi
+    xcodebuild build -project ReasoningLab/ReasoningLab.xcodeproj -scheme ReasoningLab \
+      -configuration {{CONFIG}} -destination "id=$DEVICE_ID" \
+      -derivedDataPath ReasoningLab/build -allowProvisioningUpdates -quiet
+    APP=ReasoningLab/build/Build/Products/{{CONFIG}}-iphoneos/ReasoningLab.app
+    xcrun devicectl device install app --device "$DEVICE_ID" "$APP"
+    xcrun devicectl device process launch --device "$DEVICE_ID" dev.mbw.ReasoningLab
+
 # --- ReasoningKit (book-adaptation package; see REASONING_MODEL_TDD_PLAN.md) ---
 # These run on the Mac with the default toolchain (Xcode 26+); device runs go
 # through Xcode with the plans in ReasoningKit/TestPlans/.
