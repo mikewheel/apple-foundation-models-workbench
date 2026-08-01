@@ -102,11 +102,38 @@ struct HomeView: View {
                         .listRowBackground(Color.clear)
                 }
 
+                if let resumable = model.savedRuns.first(where: model.isResumable), !model.isRunning {
+                    Section {
+                        Button {
+                            model.resume(resumable)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label("Resume last run", systemImage: "play.circle.fill")
+                                    .font(.callout.weight(.medium))
+                                Text("\(resumable.rows.count) of \(resumable.totalProblems) problems graded — picks up where it stopped, with that run's settings.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
                 if !model.savedRuns.isEmpty {
                     Section("Past runs") {
                         ForEach(model.savedRuns) { run in
                             NavigationLink(value: run.id) {
                                 PastRunRow(run: run)
+                            }
+                            .swipeActions(edge: .leading) {
+                                if model.isResumable(run) {
+                                    Button {
+                                        model.resume(run)
+                                    } label: {
+                                        Label("Resume", systemImage: "play.fill")
+                                    }
+                                    .tint(.green)
+                                }
                             }
                         }
                         .onDelete { offsets in

@@ -108,9 +108,13 @@ final class AppModel {
     private var runTask: Task<Void, Never>?
     private var stopper: RunStopper?
 
-    /// The problems the in-flight run is working through, in order — the
-    /// live worksheet the run screen renders.
+    /// Every problem in the run's dataset, in order — the live worksheet
+    /// renders this, so a resumed run still shows the problems it inherited.
     private(set) var runProblems: [MathProblem] = []
+    /// The problems this leg actually executes. Equal to `runProblems` for a
+    /// fresh run; only the unfinished remainder when resuming, which is why
+    /// engine row indices are looked up here and not in `runProblems`.
+    private var runQueue: [MathProblem] = []
     /// Finished rows so far, keyed by problem id, for O(1) status lookup.
     private(set) var completedRows: [String: ComparisonRow] = [:]
     /// The problem being worked right now (nil once the run ends).
@@ -128,6 +132,12 @@ final class AppModel {
     private var runDataset = ""
     private var runConfig = TechniqueConfig()
     private var runBatteryStart: Double?
+    /// Totals inherited from earlier legs of a resumed run, so the merged
+    /// record reports the whole experiment rather than just this sitting.
+    private var priorWallTime: TimeInterval = 0
+    /// When the current leg began, so elapsed time adds to `priorWallTime`
+    /// instead of restarting the clock on a resumed run.
+    private var legStartedAt = Date.now
     /// Assigned once per run so every checkpoint overwrites the same record
     /// instead of littering the store with partial duplicates.
     private var runID = UUID()
@@ -212,46 +222,121 @@ final class AppModel {
             runState = .failed("Could not load the dataset: \(error.localizedDescription)")
             return
         }
+        launch(
+            allProblems: problems,
+            queue: problems,
+            priorRows: [],
+            runID: UUID(),
+            dataset: dataset.rawValue,
+            config: config,
+            startedAt: .now,
+            priorWallTime: 0,
+            batteryStart: nil)
+    }
 
+    /// Whether a saved run can be picked up where it left off.
+    func isResumable(_ run: ComparisonRun) -> Bool {
+        run.interrupted
+            && run.rows.count < run.totalProblems
+            && DatasetChoice(rawValue: run.dataset) != nil
+    }
+
+    /// Continues an interrupted run: the problems it already graded are kept,
+    /// only the remainder is generated, and the result merges back into the
+    /// same record. The ORIGINAL configuration is reused — resuming with
+    /// today's settings would silently produce a run whose rows came from two
+    /// different experiments.
+    func resume(_ run: ComparisonRun) {
+        guard !isRunning, isResumable(run) else { return }
+        let all: [MathProblem]
+        do {
+            guard let choice = DatasetChoice(rawValue: run.dataset) else {
+                runState = .failed("This run used a dataset this build doesn't have.")
+                return
+            }
+            all = try choice.load()
+        } catch {
+            runState = .failed("Could not load the dataset: \(error.localizedDescription)")
+            return
+        }
+
+        let done = Set(run.rows.map(\.uniqueID))
+        let remaining = all.filter { !done.contains($0.uniqueID) }
+        guard !remaining.isEmpty else {
+            lastFinishedRunID = run.id
+            return
+        }
+        launch(
+            allProblems: all,
+            queue: remaining,
+            priorRows: run.rows,
+            runID: run.id,
+            dataset: run.dataset,
+            config: run.config,
+            startedAt: run.startedAt,
+            priorWallTime: run.metrics.wallTime,
+            batteryStart: run.metrics.batteryStart)
+    }
+
+    /// The one path that starts an engine, shared by fresh and resumed runs.
+    private func launch(
+        allProblems: [MathProblem],
+        queue: [MathProblem],
+        priorRows: [ComparisonRow],
+        runID: UUID,
+        dataset datasetName: String,
+        config runConfiguration: TechniqueConfig,
+        startedAt: Date,
+        priorWallTime: TimeInterval,
+        batteryStart: Double?
+    ) {
         let probe = DeviceMetricsProbe()
         var generator: any TextGenerator = AppleFMBackend()
         #if DEBUG
         if useDemoGenerator {
             generator = DemoGenerator(
                 answersByProblem: Dictionary(
-                    problems.map { ($0.problem, $0.answer) },
+                    allProblems.map { ($0.problem, $0.answer) },
                     uniquingKeysWith: { first, _ in first }))
         }
         #endif
         let engine = ComparisonEngine(generator: generator, probe: probe)
         let stopper = RunStopper()
         self.stopper = stopper
-        var progress = RunProgress(total: problems.count, startedAt: .now)
+
+        var progress = RunProgress(
+            total: allProblems.count,
+            completed: priorRows.count,
+            baselineCorrect: priorRows.filter { $0.baseline.verdict == .correct }.count,
+            enhancedCorrect: priorRows.filter { $0.enhanced.verdict == .correct }.count,
+            startedAt: .now)
         runState = .running(progress)
         showRunSheet = true
         isStopping = false
-        accumulatedRows = []
-        runProblems = problems
-        completedRows = [:]
-        inProgressID = problems.first?.uniqueID
+        accumulatedRows = priorRows
+        runProblems = allProblems
+        runQueue = queue
+        completedRows = Dictionary(priorRows.map { ($0.uniqueID, $0) }, uniquingKeysWith: { first, _ in first })
+        inProgressID = queue.first?.uniqueID
         worksheetOnlyDifferences = false
         runNavPath = NavigationPath()
-        runID = UUID()
+        self.runID = runID
         runPeakThermal = SystemMetricsProbe.thermalStateNow()
-        checkpointedRowCount = 0
-        runStartedAt = .now
-        runDataset = dataset.rawValue
-        runConfig = config
-        runBatteryStart = nil
-        Task { [weak self] in self?.runBatteryStart = await probe.batteryLevel() }
+        checkpointedRowCount = priorRows.count
+        runStartedAt = startedAt
+        self.priorWallTime = priorWallTime
+        legStartedAt = .now
+        runDataset = datasetName
+        runConfig = runConfiguration
+        runBatteryStart = batteryStart
+        if batteryStart == nil {
+            Task { [weak self] in self?.runBatteryStart = await probe.batteryLevel() }
+        }
         UIApplication.shared.isIdleTimerDisabled = true
 
-        let config = self.config
-        let datasetName = dataset.rawValue
         let retiring = retiringRunTask
         runTask = Task { [weak self] in
-            // Never overlap a previous engine that was cancelled but may still
-            // be unwinding an in-flight request.
+            // Never overlap a previous engine that may still be unwinding.
             await retiring?.value
             defer {
                 Task { @MainActor in
@@ -260,38 +345,40 @@ final class AppModel {
             }
             do {
                 for try await event in engine.run(
-                    problems: problems, dataset: datasetName, config: config, stopper: stopper
+                    problems: queue, dataset: datasetName, config: runConfiguration, stopper: stopper
                 ) {
                     guard let self else { return }
                     switch event {
-                    case .started(let total):
-                        progress.total = total
+                    case .started:
+                        // `total` counts this leg; the worksheet counts the
+                        // whole dataset, so the launcher's value stands.
                         self.runState = .running(progress)
-                    case .row(let index, let row, let baseline, let enhanced):
+                    case .row(let index, let row, _, _):
                         self.accumulatedRows.append(row)
                         self.completedRows[row.uniqueID] = row
+                        // Indices address the queue, not the full dataset.
                         let next = index + 1
-                        self.inProgressID = next < self.runProblems.count
-                            ? self.runProblems[next].uniqueID : nil
+                        self.inProgressID = next < self.runQueue.count
+                            ? self.runQueue[next].uniqueID : nil
                         progress.completed += 1
-                        progress.baselineCorrect = baseline
-                        progress.enhancedCorrect = enhanced
+                        if row.baseline.verdict == .correct { progress.baselineCorrect += 1 }
+                        if row.enhanced.verdict == .correct { progress.enhancedCorrect += 1 }
                         self.runState = .running(progress)
                         self.runPeakThermal = Self.worseThermal(
                             self.runPeakThermal, SystemMetricsProbe.thermalStateNow())
                         self.checkpointIfNeeded()
-                    case .finished(var run):
-                        // Reuse the run id so the final record replaces any
-                        // checkpoint rather than sitting beside it.
-                        run.id = self.runID
-                        try? ComparisonStore.save(run)
+                    case .finished(let legRun):
+                        // Build the record from our own accumulated state so a
+                        // resumed run reports the whole experiment, not just
+                        // this leg.
+                        let merged = self.buildRun(interrupted: legRun.interrupted)
+                        try? ComparisonStore.save(merged)
                         self.clearRunState()
                         self.refreshSavedRuns()
                         self.isStopping = false
-                        self.inProgressID = nil
                         self.runState = .idle
                         self.showRunSheet = false
-                        self.lastFinishedRunID = run.id
+                        self.lastFinishedRunID = merged.id
                     }
                 }
             } catch {
@@ -358,7 +445,7 @@ final class AppModel {
     func checkpoint(force: Bool) -> UUID? {
         guard isRunning, !accumulatedRows.isEmpty else { return nil }
         guard force || accumulatedRows.count > checkpointedRowCount else { return nil }
-        let run = buildPartialRun()
+        let run = buildRun(interrupted: true)
         do {
             try ComparisonStore.save(run)
             checkpointedRowCount = accumulatedRows.count
@@ -375,9 +462,12 @@ final class AppModel {
         refreshSavedRuns()
     }
 
-    private func buildPartialRun() -> ComparisonRun {
+    /// Builds the record for the run as a whole — every row it has graded
+    /// across every leg, with this leg's elapsed time added to what earlier
+    /// legs already spent.
+    private func buildRun(interrupted: Bool) -> ComparisonRun {
         let rows = accumulatedRows
-        let wallTime = Date.now.timeIntervalSince(runStartedAt)
+        let wallTime = priorWallTime + Date.now.timeIntervalSince(legStartedAt)
         let characters = rows.reduce(0) { $0 + $1.baseline.responseLength + $1.enhanced.responseLength }
         // Per-row call counts are exact; sum only what was recorded.
         let calls = rows.compactMap(\.modelCalls).reduce(0, +)
@@ -390,7 +480,7 @@ final class AppModel {
             finishedAt: .now,
             rows: rows,
             totalProblems: runProblems.isEmpty ? rows.count : runProblems.count,
-            interrupted: true,
+            interrupted: interrupted,
             metrics: RunMetrics(
                 wallTime: wallTime,
                 totalResponseCharacters: characters,
@@ -406,9 +496,11 @@ final class AppModel {
     private func clearRunState() {
         accumulatedRows = []
         runProblems = []
+        runQueue = []
         completedRows = [:]
         inProgressID = nil
         checkpointedRowCount = 0
+        priorWallTime = 0
         stopper = nil
     }
 

@@ -6,6 +6,7 @@ import ReasoningKit
 /// disagree) one tap away.
 struct RunDetailView: View {
     let run: ComparisonRun
+    @Environment(AppModel.self) private var model
     @State private var filter: RowFilter = .all
 
     enum RowFilter: String, CaseIterable, Identifiable {
@@ -72,6 +73,15 @@ struct RunDetailView: View {
                         Text("Stopped early — \(run.rows.count) of \(run.totalProblems) problems graded.")
                             .font(.footnote)
                             .foregroundStyle(.orange)
+                        if model.isResumable(run) && !model.isRunning {
+                            Button {
+                                model.resume(run)
+                            } label: {
+                                Label("Resume this run", systemImage: "play.fill")
+                                    .font(.footnote.weight(.medium))
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
                     if errorHeavy {
                         Label("Most problems failed to reach the model, so these scores mean nothing. That's expected in the iOS Simulator, which reports the model as available but can't actually run it — try again on a real device.", systemImage: "exclamationmark.triangle.fill")

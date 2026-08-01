@@ -36,8 +36,20 @@ struct ReasoningLabApp: App {
                                 refinementEnabled: false,
                                 maxNewTokens: 256)
                         }
-                        model.useDemoGenerator = (mode == "demo")
+                        model.useDemoGenerator = (mode == "demo" || mode == "resume")
                         model.startRun()
+                        if mode == "resume" {
+                            // Force-stop partway, then pick the partial run
+                            // back up — the whole resume path, unattended.
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .seconds(8))
+                                model.forceStopRun()
+                                try? await Task.sleep(for: .seconds(2))
+                                if let partial = model.savedRuns.first(where: model.isResumable) {
+                                    model.resume(partial)
+                                }
+                            }
+                        }
                     }
                     #endif
                 }
