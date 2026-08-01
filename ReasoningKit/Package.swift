@@ -21,7 +21,14 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "ReasoningKit"
+            name: "ReasoningKit",
+            resources: [
+                // MATH-500 (MIT-licensed; HuggingFaceH4/MATH-500) plus the
+                // fixed 25-problem dev subset, stratified 5 per level 1–5 —
+                // bundled so MathDataset loads them on-device (plan §3).
+                .copy("Resources/math500_test.json"),
+                .copy("Resources/dev25.json"),
+            ]
         ),
         .testTarget(
             name: "ReasoningKitTests",
