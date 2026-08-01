@@ -1,0 +1,38 @@
+// swift-tools-version: 6.2
+//
+// ReasoningKit — all logic for the "Build a Reasoning Model (From Scratch)"
+// iOS 27 adaptation lives in this local package. The app target (PocketLLM)
+// depends on it; tests are Swift Testing (`import Testing`), never XCTest (R4).
+//
+// Platforms: macOS 26 is the Mac-side floor (FoundationModels exists there, and
+// `swift test` on the Mac runs the `.unit` suite). iOS 26 keeps the package
+// linkable from the app; iOS-27-only API (e.g. Core AI) must be availability-
+// gated where it eventually appears.
+import PackageDescription
+
+let package = Package(
+    name: "ReasoningKit",
+    platforms: [
+        .macOS("26.0"),
+        .iOS("26.0"),
+    ],
+    products: [
+        .library(name: "ReasoningKit", targets: ["ReasoningKit"])
+    ],
+    targets: [
+        .target(
+            name: "ReasoningKit"
+        ),
+        .testTarget(
+            name: "ReasoningKitTests",
+            dependencies: ["ReasoningKit"],
+            resources: [
+                // JSON goldens recorded on the Mac by tools/record_fixtures.py
+                // (plan §3). The directory ships with the test bundle so `.parity`
+                // tests can gate on fixture presence and skip cleanly when a
+                // fixture has not been recorded yet.
+                .copy("Fixtures")
+            ]
+        ),
+    ]
+)
