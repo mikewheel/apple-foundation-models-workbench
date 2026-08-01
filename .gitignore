@@ -11,3 +11,5 @@ DerivedData/
 .build/
 .swiftpm/
 Package.resolved
+
+*.pdf
