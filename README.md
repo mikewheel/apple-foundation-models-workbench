@@ -150,6 +150,12 @@ pinned at 0.12.1.
   Intelligence enabled) for real generation. Both apps degrade to a clear
   banner without it.
 
+> **Runs need the app open and the screen on.** iOS has no background mode that
+> fits hours of sustained inference, so a run pauses when you switch away. The
+> app keeps the screen awake, checkpoints as it goes, and can resume an
+> interrupted run — the reasoning, the SDK evidence, and the limitations are in
+> [BACKGROUND_AND_CHECKPOINTING.md](BACKGROUND_AND_CHECKPOINTING.md).
+
 > **The iOS Simulator cannot actually run the model.** It reports the model as
 > *available* and then fails every generation call, so a simulator run of
 > ReasoningLab finishes in seconds with every problem marked `error` and a 0%
