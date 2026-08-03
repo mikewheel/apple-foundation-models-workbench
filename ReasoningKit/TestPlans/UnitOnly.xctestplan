@@ -1,0 +1,30 @@
+{
+  "configurations" : [
+    {
+      "id" : "8A1F8C0A-1111-4A2B-9C3D-000000000001",
+      "name" : "UnitOnly",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "environmentVariableEntries" : [
+      {
+        "key" : "REASONINGKIT_TESTPLAN",
+        "value" : "UnitOnly"
+      }
+    ],
+    "testTimeoutsEnabled" : true
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:..",
+        "identifier" : "ReasoningKitTests",
+        "name" : "ReasoningKitTests"
+      }
+    }
+  ],
+  "version" : 1
+}

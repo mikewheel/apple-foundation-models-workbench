@@ -20,8 +20,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."   # repo root, so it works from anywhere
 
-SCHEME=PocketLLM
-PROJ=app/PocketLLM.xcodeproj
+# Parameterized so other app targets (ReasoningLab) reuse the same, proven
+# build/detect/install/launch path; defaults keep `just flash` unchanged.
+SCHEME=${FLASH_SCHEME:-PocketLLM}
+PROJ=${FLASH_PROJ:-app/PocketLLM.xcodeproj}
+DERIVED=${FLASH_DERIVED:-build}
 CONFIG=${1:-Release}
 
 # Toolchain: default to the Xcode 27 beta unless the caller already set one.
@@ -41,9 +44,9 @@ DEVICE=${POCKETLLM_DEVICE:-$(xcrun devicectl list devices 2>/dev/null \
 
 xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration "$CONFIG" \
   -destination "generic/platform=iOS" -allowProvisioningUpdates \
-  -derivedDataPath build build
+  -derivedDataPath "$DERIVED" build
 
-APP="build/Build/Products/${CONFIG}-iphoneos/${SCHEME}.app"
+APP="${DERIVED}/Build/Products/${CONFIG}-iphoneos/${SCHEME}.app"
 xcrun devicectl device install app --device "$DEVICE" "$APP"
 BUNDLE_ID=$(defaults read "$(pwd)/$APP/Info" CFBundleIdentifier)
 xcrun devicectl device process launch --device "$DEVICE" "$BUNDLE_ID"

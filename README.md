@@ -1,120 +1,99 @@
-# PocketLLM
+# Apple Foundation Models Workbench
 
-A small iOS app: a ChatGPT/Claude-style chat client backed **only** by Apple's
-on-device Foundation Model (`SystemLanguageModel`). No remote API, no Apple
-Private Cloud Compute — put the phone in airplane mode and the model still
-answers. You can pick a reasoning effort, set per-chat system instructions, and
-your chats are saved on disk.
+Every iPhone and Mac with Apple Intelligence ships with a small language
+model built into the operating system. This repo is an extended experiment in
+how much you can get out of it: no cloud APIs, no downloaded weights, every
+token generated on the device in your hand (or the Mac on your desk).
 
-It can also expose **MCP (Model Context Protocol) servers** as tools to the
-local model: register a server URL once at the app level, toggle it per chat,
-and the model can call that server's tools mid-conversation through the
-Foundation Models `Tool` protocol.
+The centerpiece is a question borrowed from Sebastian Raschka's book *Build a
+Reasoning Model (From Scratch)* (Manning, 2026). The book takes a small open
+model and makes it better at math three ways: smarter prompting at answer
+time, reinforcement learning, and distillation. Apple's model can't be
+trained and its internals are sealed, so only the first family of techniques
+applies here — and that narrowing *is* the experiment:
 
-> The chat model runs entirely on-device. MCP tool calls are the only thing that
-> touches the network — the tools live on a remote server, so calling them needs
-> connectivity. Everything else works offline.
+> **How far can inference-time technique alone push a model you cannot open?**
 
-## Requirements
+## What's in the repo
 
-- **Xcode-beta 27.0** (Swift 6.4, iOS 27 SDK). The reasoning-effort API
-  (`ContextOptions`) only exists in the iOS 27 SDK, so builds **must** use the
-  beta toolchain:
-  ```bash
-  export DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer
-  ```
-  A stock Xcode 26 has no iOS 27 SDK and the reasoning API silently compiles out.
-- An **Apple-Intelligence-capable device** (A17 Pro / M-series, Apple
-  Intelligence enabled) for real generation. In the Simulator the model may
-  report unavailable — the app degrades gracefully with a banner, and everything
-  except live token generation is still exercisable.
+| Part | What it is |
+|---|---|
+| [**ReasoningLab**](ReasoningLab/) | An iPhone app that runs the experiment. Every math problem is answered twice — once by the model out of the box, once through an enhanced pipeline you configure — and both answers are graded live, on the phone. |
+| [**ReasoningKit**](ReasoningKit/) | The Swift package underneath: a grader provably faithful to the book's, the enhancement techniques, the evaluation harness, and the test suite that keeps them honest. |
+| [**PocketLLM**](app/) | An earlier, self-contained chat app for the same model, with MCP (Model Context Protocol) tool calling. Airplane mode still answers. |
 
-## Build & run
+## The state of play
 
-With [`just`](https://github.com/casey/just) (recipes default the toolchain to
-the Xcode 27 beta):
+- **The grading is trustworthy.** Answer extraction, normalization, and
+  mathematical-equivalence checking are ports of the book's Python, pinned by
+  101 recorded cases graded by the book's actual code — 101/101 agreement.
+  Accuracy numbers here mean the same thing the book's numbers mean.
+- **Every applicable technique is built**: chain-of-thought prompting,
+  self-consistency voting, best-of-N selection under the book's heuristic
+  scorer, and self-refinement — composable behind one configuration.
+- **First measurement** (author's Mac, greedy decoding, the book's prompt,
+  25-problem dev set): **68% out of the box** (17/25). The book's open model
+  (Qwen3-0.6B) manages roughly 15% under the same protocol — Apple's model
+  starts far ahead, which makes the enhancement question genuinely open.
+- **One deliberately failing test defines "done"**: the best enhanced
+  configuration must beat that out-of-the-box score. It stays red until the
+  experiments say otherwise.
 
-```bash
-just flash   # build + install + launch on a connected iPhone (Release)
-just sim     # build + install + launch in the iOS 27 simulator (Debug)
-just test    # run the unit tests in the iOS 27 simulator
-```
+## Documentation
 
-`just flash` needs Developer Mode + a trusted USB connection, and real on-device
-generation needs Apple Intelligence (A17 Pro / M-series); set
-`POCKETLLM_DEVICE=<udid>` if device auto-detection misfires. The raw commands
-behind these recipes:
-
-```bash
-export DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer
-
-# First build resolves SwiftPM packages (needs network once; the app's model
-# calls stay offline at runtime).
-xcodebuild -resolvePackageDependencies -project app/PocketLLM.xcodeproj -scheme PocketLLM
-
-xcrun simctl boot "iPhone 17 Pro"     # iOS 27.0 runtime; ignore "already booted"
-
-xcodebuild build -project app/PocketLLM.xcodeproj -scheme PocketLLM \
-  -sdk iphonesimulator27.0 -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=27.0' \
-  -derivedDataPath build
-
-xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/PocketLLM.app
-xcrun simctl launch booted dev.mbw.PocketLLM
-```
-
-Run the unit tests:
+The full documentation is a browsable site built from [docs/](docs/) —
+including a plain-English explanation of the whole experiment for readers
+who've never seen the project. Read it at
+**<https://mikewheel.github.io/apple-foundation-models-workbench/>**, or
+build it locally:
 
 ```bash
-xcodebuild test -project app/PocketLLM.xcodeproj -scheme PocketLLM \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=27.0'
+python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+just docs-serve   # → http://localhost:8000
 ```
 
-## How it works
+Good starting points: [the experiment in plain
+English](docs/the-experiment.md), [getting started](docs/getting-started.md),
+the [divergence ledger](docs/divergences.md) (every place this project
+deviates from the book, with the test that pins it), and [why long runs need
+the screen on](docs/background.md).
 
-- **SwiftUI + SwiftData + `@Observable`.** Chats, messages, and MCP server
-  configs are SwiftData `@Model`s persisted on disk; app-wide defaults live in
-  `UserDefaults`; MCP bearer tokens live in the Keychain.
-- **The Xcode project uses synchronized folders** (`objectVersion 77`) — any
-  `.swift` file under `app/PocketLLM/` is compiled automatically; no per-file
-  project edits.
-- **Streaming generation.** `ChatEngine` owns one `LanguageModelSession` per open
-  chat and streams cumulative snapshots into the assistant bubble, coalescing
-  SwiftData writes. Reasoning effort maps to `ContextOptions.ReasoningLevel`
-  (`.light/.moderate/.deep`) per request; system instructions and the tool set
-  are baked into the session and rebuilt only when they change. Reopening a chat
-  rebuilds the session's `Transcript` from stored messages, so context survives
-  relaunch.
-- **MCP → Foundation Models bridge.** When a chat's enabled servers advertise
-  tools, each tool's JSON-Schema `inputSchema` is converted to a
-  `GenerationSchema` (`SchemaBridge`) and wrapped as a Foundation Models `Tool`
-  (`MCPBridgeTool`, `Arguments = GeneratedContent`). Passing those tools to the
-  session lets the model call them; a single `streamResponse` runs the whole
-  loop and each call is surfaced as a collapsible "tool" row by walking the
-  response's transcript entries. Tool arguments cross to the MCP client as
-  Sendable `MCP.Value`s.
+## Quickstart
 
-### Layout
+You need the Xcode 27 beta (iOS 27 SDK) for the apps,
+[`just`](https://github.com/casey/just) for the recipes, and
+Apple-Intelligence-capable hardware (A17 Pro / M-series) for real generation.
+The ReasoningKit package alone builds and tests with stock Xcode.
 
-```
-app/
-  PocketLLM.xcodeproj/        # hand-authored project + SwiftPM ref to the MCP SDK
-  Info.plist
-  PocketLLM/
-    App/                      # @main, root navigation
-    Core/                     # AppSettings, ChatStore, KeychainStore
-    Models/                   # ChatSession, ChatMessage, MCPServerConfig, enums
-    Features/Chat/            # ChatView, ChatViewModel, ChatEngine, MessageBubble
-    Features/Sessions/        # session list + per-chat config
-    Features/Settings/        # app settings + MCP server editor
-    Features/LLM/             # model availability
-    MCP/                      # MCPClient, SchemaBridge, MCPBridgeTool
-  PocketLLMTests/             # model-free unit tests
+```bash
+just             # list every recipe
+just kit-test    # ReasoningKit's pure-Swift tests — no device, no model needed
+just lab-sim     # ReasoningLab in the iOS 27 simulator (UI only — see below)
+just lab-flash   # ReasoningLab on a connected iPhone
+just flash       # PocketLLM on a connected iPhone
 ```
 
-## Dependencies
+Two things worth knowing before you run anything:
 
-- [`modelcontextprotocol/swift-sdk`](https://github.com/modelcontextprotocol/swift-sdk)
-  (product `MCP`), pinned to `0.12.1`, via SwiftPM — the MCP client transport.
-  It's linked into the app only; the unit-test bundle reaches MCP-backed code
-  through the host app to avoid duplicate static linking.
-- Apple `FoundationModels` and `SwiftData` (system frameworks).
+- **The iOS simulator cannot run the model.** It reports the model as
+  available, then fails every generation call, so a simulator run finishes in
+  seconds with every problem marked `error` and a 0% score. That's the app
+  degrading honestly, not a bug. `just lab-demo` drives the same UI with a
+  scripted stand-in model instead.
+- **Long runs keep the app open and the screen on.** iOS has no background
+  mode that fits hours of sustained inference. The app keeps the screen
+  awake, saves progress as it goes, and can resume an interrupted run —
+  [docs/background.md](docs/background.md) has the full story and the
+  receipts.
+
+## Attribution and licenses
+
+The verifier is ported from the book's own repository,
+[`rasbt/reasoning-from-scratch`](https://github.com/rasbt/reasoning-from-scratch)
+(Apache-2.0, © Sebastian Raschka), which also graded the parity corpus.
+MATH-500 is MIT-licensed. Aside from the book's prompt templates — transcribed
+verbatim because the experiment requires it — the book's *text* is quoted
+nowhere in the apps; every in-app explanation is original wording. The
+project's original planning
+document is retired but preserved in git history:
+`git show 69d5b08:REASONING_MODEL_TDD_PLAN.md`.

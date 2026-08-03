@@ -1,0 +1,13 @@
+/* Round the app-icon logo the way iOS does and keep it modest in the sidebar. */
+img.sidebar-logo {
+  border-radius: 22.5%;
+  max-width: 42%;
+  margin: 0 auto 0.25rem auto;
+}
+
+/* Let wide tables (the chapter-status and divergence tables) scroll in place
+   rather than stretching the page. */
+article table.docutils {
+  display: block;
+  overflow-x: auto;
+}

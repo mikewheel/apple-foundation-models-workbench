@@ -1,0 +1,320 @@
+import Foundation
+import Testing
+@testable import ReasoningKit
+
+/// Chapter 4 — Improving reasoning with inference-time scaling (book pp. 94–135).
+///
+/// Two of the chapter's three ideas survive on Apple's shipped model:
+/// (1) chain-of-thought prompting (the p. 100 suffix, pinned as
+/// `PromptTemplates.cotSuffix`), and (2) self-consistency — sample k, extract,
+/// majority vote (Listing 4.17: defaults k=10, T=0.8, p=0.9; per-sample seeds
+/// `seed + i + 1`; tie among the most frequent → no answer).
+///
+/// The third — the book's from-scratch samplers (temperature rescaling, stable
+/// softmax, multinomial draw, top-p filter over raw logits, §§4.3–4.5) — is out
+/// of scope: Foundation Models exposes temperature/top-p/seed as *knobs* but
+/// never the logits they act on, so the mechanism is Apple's, not ours. What
+/// remains testable is the procedure built on those knobs, plus behavioral
+/// characterization of the sampler we cannot inspect.
+@Suite("Chapter 4 — Inference-time scaling")
+struct Ch04_InferenceScalingTests {
+
+    // MARK: - 7. Seeded sampling behavior (plan Ch04 test 7)
+
+    /// Plan Ch04 test 7, restated for a sampler we can drive but not inspect.
+    /// With `SamplingSpec.sampled(temperature: 0.8, topP: 0.9, seed: s)`, the
+    /// same seed must reproduce identical text, and across seeds {1, 2, 3} at
+    /// least two outputs must differ.
+    ///
+    /// This is the whole basis for seeded self-consistency below: if Apple's
+    /// seeds did not reproduce, k sampled calls could not be re-run, and every
+    /// sampling experiment in this project would be unrepeatable. It is also
+    /// the closest we can get to verifying the book's §4.5 nucleus semantics —
+    /// behavior, never mechanism.
+    @Test(
+        .tags(.device),
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage))
+    )
+    func sampledGenerationReproducibleWithSeed() async throws {
+        let backend = AppleFMBackend()
+        let prompt = PromptTemplates.mathBoxed(question: "What is $1+2+3$?")
+
+        func text(seed: UInt64) async throws -> String {
+            try await backend.generate(GenerationRequest(
+                prompt: prompt,
+                sampling: .sampled(temperature: 0.8, topP: 0.9, seed: seed),
+                maxNewTokens: 128)).text
+        }
+
+        let a1 = try await text(seed: 1)
+        let a2 = try await text(seed: 1)
+        #expect(a1 == a2, "same seed (1) → identical text")
+
+        let b = try await text(seed: 2)
+        let c = try await text(seed: 3)
+        #expect(Set([a1, b, c]).count >= 2,
+                "across seeds {1,2,3} at least two outputs must differ")
+    }
+
+    // MARK: - 8. Majority vote (book §4.6, Listing 4.17; plan Ch04 test 8)
+
+    /// DIVERGENCE D-001: the book votes on raw extracted strings; we vote on
+    /// `normalize(extract(answer))` so `14/3` and `\frac{14}{3}` pool together
+    /// — a deliberate, logged divergence that strictly reduces spurious ties.
+    @Test(.tags(.unit))
+    func majorityVotePicksMostFrequent() throws {
+        let raw = ["\\frac{14}{3}", "14/3", "5"]
+        let keys = try raw.map { try MajorityVote.voteKey($0) }
+        let outcome = try MajorityVote.winner(keys)
+        #expect(outcome.winner == "(14)/(3)", "normalized key (14)/(3) wins")
+        #expect(outcome.counts["(14)/(3)"] == 2, "winner pooled with count 2")
+        #expect(outcome.counts["5"] == 1)
+    }
+
+    /// Book default (`self_consistency_vote`): a tie among the most frequent
+    /// answers → no answer (nil winner).
+    @Test(.tags(.unit))
+    func majorityVoteTieReturnsNil() throws {
+        let outcome = try MajorityVote.winner(["(14)/(3)", "5", "(14)/(3)", "5"])
+        #expect(outcome.winner == nil, "2–2 tie under .none tiebreak → nil winner")
+        #expect(outcome.counts["(14)/(3)"] == 2)
+        #expect(outcome.counts["5"] == 2)
+    }
+
+    /// DIVERGENCE D-001 pin: both surface forms of 14/3 map to the same
+    /// normalized vote key.
+    @Test(.tags(.unit))
+    func voteKeyIsNormalized() throws {
+        #expect(try MajorityVote.voteKey("\\frac{14}{3}") == "(14)/(3)")
+        #expect(try MajorityVote.voteKey("14/3") == "(14)/(3)")
+    }
+
+    // MARK: - 9. Self-consistency end-to-end (Listing 4.17; plan Ch04 test 9)
+
+    /// k=5 on one inline MATH problem. The result must carry all samples
+    /// (text/extracted/voteKey/seed), the counts, and a winner-or-nil;
+    /// per-sample seeds follow the book rule `seed + i + 1` (Listing 4.17) and
+    /// are distinct. A mock-backed sub-check proves the runner genuinely
+    /// passes distinct seeds through to the request API
+    /// (`recordedRequests.map(\.sampling.seed)`) rather than sampling k times
+    /// and hoping — the one part of the mechanism we can actually verify.
+    @Test(
+        .tags(.device, .heavy),
+        .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
+    func selfConsistencyEndToEnd() async throws {
+        let question = "What is $1+2+3+4+5$?"
+        let k = 5
+        let config = SelfConsistencyConfig(k: k) // book defaults: T=0.8, p=0.9, baseSeed=0
+        let runner = SelfConsistencyRunner(config: config)
+
+        func check(_ result: SelfConsistencyResult, track: String) {
+            #expect(result.samples.count == k, "\(track): result carries all \(k) samples")
+            #expect(result.generationsRequested == k,
+                    "\(track): no early stop configured → all \(k) generations requested")
+            for (i, sample) in result.samples.enumerated() {
+                #expect(sample.seed == config.baseSeed + UInt64(i) + 1,
+                        "\(track) sample \(i): book seed rule seed+i+1 (Listing 4.17)")
+                #expect(!sample.text.isEmpty, "\(track) sample \(i): raw text recorded")
+                #expect(!sample.extracted.isEmpty, "\(track) sample \(i): extracted answer recorded")
+                #expect(!sample.voteKey.isEmpty, "\(track) sample \(i): vote key recorded")
+            }
+            let seeds = result.samples.compactMap(\.seed)
+            #expect(Set(seeds).count == k, "\(track): per-sample seeds are distinct")
+            #expect(result.counts.values.reduce(0, +) == k,
+                    "\(track): vote counts cover every sample")
+            if let winner = result.winner {
+                #expect(result.counts[winner] == result.counts.values.max(),
+                        "\(track): a non-nil winner holds the max count")
+            }
+        }
+
+        // Mock-backed sub-check: the runner must actually pass distinct seeds
+        // through the request API (identical procedure to the book's, with the
+        // sampling mechanism owned by Apple — ch. 4 amendment).
+        let mock = MockTextGenerator(script: ["\\boxed{15}"])
+        let mockResult = try await runner.run(question: question, generator: mock)
+        check(mockResult, track: "mock")
+        let expectedSeeds: [UInt64?] = [1, 2, 3, 4, 5]
+        #expect(mock.recordedRequests.map(\.sampling.seed) == expectedSeeds,
+                "distinct seeds base+i+1 must reach the generator's request API")
+        // The mock track is fully deterministic — every scripted answer is
+        // \boxed{15} — so the pipeline's per-sample fields and the vote have
+        // exact expected values, not just non-emptiness.
+        #expect(mockResult.samples.allSatisfy { $0.extracted == "15" && $0.voteKey == "15" },
+                "mock: extraction + normalized vote key for \\boxed{15}")
+        #expect(mockResult.winner == "15", "mock: unanimous vote must produce a winner")
+        #expect(mockResult.counts["15"] == 5, "mock: all five votes pool under one key")
+
+        // The real model: same procedure, Apple's sampler underneath.
+        let result = try await runner.run(question: question, generator: AppleFMBackend())
+        check(result, track: "appleFM")
+    }
+
+    // MARK: - 10. CoT vs. direct length distribution (p. 100; plan Ch04 test 10)
+
+    /// dev25 with the p. 100 CoT suffix vs. without, via `EvalHarness`. Both
+    /// reports must exist and record a mean response length; the direction
+    /// (CoT ≫ direct, as the book predicts) is analysis, not assertion.
+    @Test(
+        .tags(.device, .heavy),
+        .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
+    func cotVariantChangesLengthDistribution() async throws {
+        let problems = try MathDataset.dev25()
+        let backend = AppleFMBackend()
+        let harness = EvalHarness()
+
+        let cotReport = try await harness.run(
+            backend: backend,
+            problems: problems,
+            dataset: "dev25",
+            cotSuffix: true)
+        let directReport = try await harness.run(
+            backend: backend,
+            problems: problems,
+            dataset: "dev25",
+            cotSuffix: false)
+
+        #expect(cotReport.rows.count == problems.count, "CoT report covers all of dev25")
+        #expect(directReport.rows.count == problems.count, "direct report covers all of dev25")
+        #expect(cotReport.avgResponseLength > 0, "CoT report records a mean response length")
+        #expect(directReport.avgResponseLength > 0, "direct report records a mean response length")
+    }
+
+    // MARK: - Exercise 4.1 (plan Ch04 exercises)
+
+    /// CoT accuracy run on dev25 recorded via `Baselines.record`; the new
+    /// record must persist ALONGSIDE any existing (e.g. ch. 3 greedy) baseline
+    /// — append-only, never overwriting.
+    @Test(
+        .tags(.device, .heavy),
+        .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
+    func cotAccuracyRunRecordedAgainstBaseline() async throws {
+        let problems = try MathDataset.dev25()
+        let backend = AppleFMBackend()
+        let harness = EvalHarness()
+
+        let report = try await harness.run(
+            backend: backend,
+            problems: problems,
+            dataset: "dev25",
+            sampling: .greedy,
+            cotSuffix: true)
+
+        let prior = try Baselines.records(backend: .appleFM, dataset: "dev25")
+
+        // `label` is what distinguishes this record from the ch. 3 greedy
+        // baseline — every other field is identical (the CoT suffix is not a
+        // PromptVariant), so without it the CoT record would shadow the plain
+        // baseline for `Baselines.latest` consumers.
+        let record = BaselineRecord(
+            backend: .appleFM,
+            dataset: "dev25",
+            sampling: .greedy,
+            promptVariant: .bookDefault,
+            label: "cot",
+            accuracy: report.accuracy,
+            avgResponseLength: report.avgResponseLength,
+            recordedAt: Date())
+        _ = try Baselines.record(record)
+
+        let after = try Baselines.records(backend: .appleFM, dataset: "dev25")
+        #expect(after.count == prior.count + 1, "exactly one new record appended")
+        #expect(Array(after.prefix(prior.count)) == prior,
+                "existing baselines (e.g. the ch. 3 greedy one, if present) persist unchanged, oldest first")
+        #expect(after.last?.accuracy == report.accuracy,
+                "the appended record carries the CoT run's accuracy")
+        #expect(after.last?.avgResponseLength == report.avgResponseLength,
+                "the appended record carries the CoT run's mean response length")
+        #expect(after.last?.label == "cot",
+                "the appended record is retrievable AS the CoT run, not mistakable for the greedy baseline")
+    }
+
+    // MARK: - Exercise 4.2 (plan Ch04 exercises)
+
+    /// Sweep T ∈ {0.6, 0.8, 1.0} × p ∈ {0.9, 0.95} on dev25 — one report per
+    /// grid cell, each carrying the resolved sampling spec for its cell.
+    @Test(
+        .tags(.device, .heavy),
+        .enabled(if: TestEnvironment.runHeavy, Comment(rawValue: TestEnvironment.heavySkipMessage)),
+        .enabled(if: TestEnvironment.appleFMUsable, Comment(rawValue: TestEnvironment.appleFMSkipMessage)))
+    func temperatureTopPSweepDev25() async throws {
+        let problems = try MathDataset.dev25()
+        let backend = AppleFMBackend()
+        let harness = EvalHarness()
+
+        let temperatures: [Double] = [0.6, 0.8, 1.0]
+        let topPs: [Double] = [0.9, 0.95]
+        var reports: [EvalReport] = []
+
+        for t in temperatures {
+            for p in topPs {
+                let report = try await harness.run(
+                    backend: backend,
+                    problems: problems,
+                    dataset: "dev25",
+                    sampling: .sampled(temperature: t, topP: p, seed: 0))
+                #expect(report.rows.count == problems.count, "cell T=\(t) p=\(p): covers dev25")
+                #expect(report.sampling.mode == SamplingSpec.Mode.sampled(temperature: t, topP: p),
+                        "cell T=\(t) p=\(p): report carries its own cell's sampling spec")
+                reports.append(report)
+            }
+        }
+        #expect(reports.count == temperatures.count * topPs.count,
+                "one report per grid cell (6 total)")
+    }
+
+    // MARK: - Exercise 4.3 (appendix B, printed p. 321)
+
+    /// First-appearance tiebreak: "if the sampled results are 1, 3, 5, 3, 5,
+    /// the function would return 3" (appendix B, p. 321); the exercise
+    /// statement's own example [13, 15, 13, 15, 16] → 13. (Exercise settings:
+    /// sample size 3, T=0.9, p=0.9 — the vote rule itself is pure and tested
+    /// here as a unit.)
+    @Test(.tags(.unit))
+    func firstAppearanceTiebreakBreaksTies() throws {
+        let exercise = try MajorityVote.winner(
+            ["13", "15", "13", "15", "16"], tiebreak: .firstAppearance)
+        #expect(exercise.winner == "13", "[13,15,13,15,16]: 13 and 15 tie at 2; 13 appeared first")
+        #expect(exercise.counts["13"] == 2)
+        #expect(exercise.counts["15"] == 2)
+
+        let bookExample = try MajorityVote.winner(
+            ["1", "3", "5", "3", "5"], tiebreak: .firstAppearance)
+        #expect(bookExample.winner == "3", "[1,3,5,3,5]: 3 and 5 tie at 2; 3 appeared first (p. 321)")
+    }
+
+    // MARK: - Exercise 4.4 (plan Ch04 exercises)
+
+    /// Early stop once one answer's count EXCEEDS k/2 (strict majority — 3 of
+    /// k=5): the remaining samples cannot change the winner. Note: the plan's
+    /// inline example "[83,83,7,…] → 3 of 5" is arithmetically inconsistent
+    /// with its own "exceeds k/2" rule (after [83,83,7] the leader holds only
+    /// 2 ≤ 5/2); we implement the stated rule and cover both shapes below.
+    @Test(.tags(.unit))
+    func earlyStopAfterMajority() async throws {
+        let config = SelfConsistencyConfig(k: 5, earlyStopOnMajority: true)
+        let runner = SelfConsistencyRunner(config: config)
+        let question = "What is the answer?"
+
+        // Case A: [83, 83, 83, 7, 7] — 83 reaches 3 > 5/2 after sample 3.
+        let mockA = MockTextGenerator(script: [
+            "\\boxed{83}", "\\boxed{83}", "\\boxed{83}", "\\boxed{7}", "\\boxed{7}",
+        ])
+        let resultA = try await runner.run(question: question, generator: mockA)
+        #expect(resultA.generationsRequested == 3,
+                "case A [83,83,83,7,7]: stop after 3 — 83 holds a strict majority")
+        #expect(mockA.requestCount == 3, "case A: only 3 of 5 generations actually requested")
+
+        // Case B: [83, 83, 7, 83, 7] — 83 reaches 3 only after sample 4.
+        let mockB = MockTextGenerator(script: [
+            "\\boxed{83}", "\\boxed{83}", "\\boxed{7}", "\\boxed{83}", "\\boxed{7}",
+        ])
+        let resultB = try await runner.run(question: question, generator: mockB)
+        #expect(resultB.generationsRequested == 4,
+                "case B [83,83,7,83,7]: majority arrives at sample 4")
+        #expect(mockB.requestCount == 4, "case B: only 4 of 5 generations actually requested")
+    }
+}
