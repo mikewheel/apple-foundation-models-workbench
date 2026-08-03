@@ -77,3 +77,19 @@ kit-test-full:
 # DeviceFull + .heavy (overnight-class: dev25 sweeps, baselines, milestones).
 kit-test-heavy:
     REASONINGKIT_RUN_HEAVY=1 swift test --package-path ReasoningKit
+
+# --- Docs (Sphinx site in docs/; published to GitHub Pages by .github/workflows/docs.yml) ---
+# One-time setup: python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+
+# Build the docs site into docs/_build/html (warnings are errors, as in CI).
+docs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    SPHINX=sphinx-build
+    [ -x .venv/bin/sphinx-build ] && SPHINX=.venv/bin/sphinx-build
+    "$SPHINX" -W --keep-going -b html docs docs/_build/html
+    echo "→ open docs/_build/html/index.html"
+
+# Build, then serve at http://localhost:8000 (search needs http, not file://).
+docs-serve: docs
+    python3 -m http.server 8000 --directory docs/_build/html

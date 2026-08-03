@@ -1,8 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#   "reasoning-from-scratch",   # the book's own package — the reference implementation (R5)
-#   "datasets",                 # MATH-500 download (HuggingFaceH4/MATH-500)
+#   "sympy",   # book_verifier.py (the book's grade_answer, extracted verbatim) needs it
 # ]
 # ///
 """Record the fixtures and datasets ReasoningKit's tests need.
@@ -14,21 +13,19 @@ the point. Everything the on-device model produces is measured live; the
 book-parity we still want is over *text*, and text-in/verdict-out is exactly
 what the book's grader is:
 
-  verifier_corpus.json  — ~200 (model_answer, ground_truth, verdict) triples
-    graded by the book's own `grade_answer`. This is the one place we can still
-    prove agreement with the book: our Swift grader must return an identical
-    verdict on every case. Mix real model outputs on MATH-500 problems with
-    synthetic edge cases (equivalent fractions, decimals vs fractions, degree
-    signs, thousands separators, tuples, >2000-char garbage).
+  verifier_corpus.json  — ~100 (model_answer, ground_truth, verdict) triples
+    graded by the book's own `grade_answer` (tools/book_verifier.py — the
+    verifier functions extracted verbatim from rasbt/reasoning-from-scratch,
+    Apache-2.0). This is the one place we can still prove agreement with the
+    book: our Swift grader must return an identical verdict on every case. Mix
+    real model outputs on MATH-500 problems with synthetic edge cases
+    (equivalent fractions, decimals vs fractions, degree signs, thousands
+    separators, tuples, >2000-char garbage).
 
   datasets              — math500_test.json (the 500-problem MATH-500 test set)
     and dev25.json (25 problems stratified 5 per level 1–5, fixed unique_ids).
     Bundled as ReasoningKit *source* resources so MathDataset loads them
     on-device; MATH is MIT-licensed, so redistribution is fine.
-
-The recorders are skeletons with TODO markers where the book's package supplies
-the reference behavior (plan §8). Verify import paths against the installed
-package before the first run — do not trust the guesses.
 """
 
 from __future__ import annotations

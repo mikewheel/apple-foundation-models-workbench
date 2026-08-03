@@ -12,4 +12,9 @@ DerivedData/
 .swiftpm/
 Package.resolved
 
+# Python — docs toolchain & tool venvs
+.venv/
+__pycache__/
+docs/_build/
+
 *.pdf

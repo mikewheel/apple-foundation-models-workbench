@@ -1,0 +1,7 @@
+# Docs build toolchain (Sphinx site in docs/). Pinned so local builds and the
+# GitHub Pages workflow agree; bump deliberately.
+sphinx==9.1.0
+furo==2025.12.19
+myst-parser==5.1.0
+sphinx-design==0.7.0
+sphinx-copybutton==0.5.2

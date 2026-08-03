@@ -123,7 +123,7 @@ none involve forms MATH-500 ground truths use.
 
 ---
 
-# Plan corrections (plan vs. book, caught during transcription)
+## Plan corrections (plan vs. book, caught during transcription)
 
 - **§3.9 template label:** the plan draft assumed "Problem:"; the book's
   canonical `render_prompt` (Listing 3.13) uses **"Question:"**. The "Problem:"
@@ -140,7 +140,7 @@ none involve forms MATH-500 ground truths use.
   own `grade_answer` rejects both (sympy parses neither `14/3.` nor `\pi`).
   The corpus records the book's real verdicts and the unit tests now pin them.
 
-# Book errata observed
+## Book errata observed
 
 - **Printed p. 256 (importance-weighted KL sidebar):** the code snippet has an
   unbalanced parenthesis. Intended: `kl = κ · mean(exp(new − old) · (new − ref))`.
