@@ -24,7 +24,7 @@ import Foundation
 ///
 /// The contract is NOT "reimplement SymPy" — it is "agree with the book's
 /// grader on realistic inputs", which `verifier_corpus.json` pins (Ch03
-/// parity test; target: zero exclusions in DIVERGENCES.md).
+/// parity test; target: zero exclusions in docs/divergences.md).
 public struct MathExpr: Sendable, Equatable {
     /// Inputs longer than this parse to nil (book's garbage guard, §3.6).
     public static let maxParseLength = 2000

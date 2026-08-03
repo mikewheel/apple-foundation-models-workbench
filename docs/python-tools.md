@@ -36,8 +36,8 @@ invoked from any working directory.
 What each recorder writes:
 
 `--only verifier_corpus`
-: Runs ~100 `(model_answer, ground_truth)` cases through the book's own
-  `grade_answer` and writes the verdicts to
+: Runs the battery of 101 `(model_answer, ground_truth)` cases through the
+  book's own `grade_answer` and writes the verdicts to
   `ReasoningKit/Tests/ReasoningKitTests/Fixtures/verifier_corpus.json`.
 
 `--only datasets`
@@ -51,7 +51,8 @@ What each recorder writes:
 `verifier_corpus.json` is the **golden fixture** behind the project's central
 claim — 101/101 agreement with the book's grader, zero exclusions
 (`graderMatchesPythonCorpus` in `Ch03_VerifierTests`). Regenerate it only when
-you're deliberately extending the case battery, and re-run `just kit-test`
-afterward: a changed verdict is a finding, not noise, and belongs in the
-[divergences ledger](divergences.md).
+you're deliberately extending the case battery, and re-run
+`just kit-test-full` afterward — that's the plan that runs the corpus-parity
+test (`just kit-test` skips it): a changed verdict is a finding, not noise,
+and belongs in the [divergence ledger](divergences.md).
 :::

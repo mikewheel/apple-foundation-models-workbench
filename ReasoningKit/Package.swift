@@ -1,13 +1,13 @@
 // swift-tools-version: 6.2
 //
 // ReasoningKit — all logic for the "Build a Reasoning Model (From Scratch)"
-// iOS 27 adaptation lives in this local package. The app target (PocketLLM)
-// depends on it; tests are Swift Testing (`import Testing`), never XCTest (R4).
+// iOS 27 adaptation lives in this local package. The ReasoningLab app depends
+// on it; tests are Swift Testing (`import Testing`), never XCTest (R4).
 //
 // Platforms: macOS 26 is the Mac-side floor (FoundationModels exists there, and
 // `swift test` on the Mac runs the `.unit` suite). iOS 26 keeps the package
-// linkable from the app; iOS-27-only API (e.g. Core AI) must be availability-
-// gated where it eventually appears.
+// linkable from the app; iOS-27-only API must be availability-gated where it
+// appears (see AppleFMBackend's LanguageModelError handling).
 import PackageDescription
 
 let package = Package(

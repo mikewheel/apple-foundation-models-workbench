@@ -127,7 +127,7 @@ struct Ch03_VerifierTests {
     ///
     /// NOTE two of the plan's original expectations were corrected against
     /// the book's *actual* code (we ran `grade_answer` itself to find out —
-    /// see DIVERGENCES.md "plan corrections"): `("14/3.", "14/3")` and the
+    /// see docs/divergences.md "plan corrections"): `("14/3.", "14/3")` and the
     /// cross-form pi tuple `("( 3, \frac{\pi}{2} )", "(3,pi/2)")` are both
     /// REJECTED by the book (sympy parses neither `14/3.` nor `\pi`), so they
     /// live in the reject test below. The same-form pi tuple passes via
@@ -192,7 +192,7 @@ struct Ch03_VerifierTests {
     /// (`verifier_corpus.json`, recorded by tools/record_fixtures.py on the
     /// Mac). A disagreement means: extend `MathExpr`, or (rarely, with
     /// justification) move the case to a documented exclusion list in
-    /// DIVERGENCES.md. Target: zero exclusions.
+    /// docs/divergences.md. Target: zero exclusions.
     @Test(
         .tags(.parity),
         .enabled(if: TestEnvironment.nonUnitEnabled, "Skipped under the UnitOnly plan."),

@@ -1,9 +1,11 @@
-# PocketLLM — on-device Foundation Models chat + MCP tools.
+# Apple Foundation Models Workbench — recipes for PocketLLM, ReasoningLab,
+# ReasoningKit, and the docs site.
 #
 # iOS 27 requires the Xcode 27 beta toolchain (the Foundation Models reasoning
 # API only ships in the iOS 27 SDK). Every recipe defaults DEVELOPER_DIR to
-# /Applications/Xcode-beta.app; override with `POCKETLLM_XCODE=<path>` or by
-# exporting DEVELOPER_DIR yourself.
+# /Applications/Xcode-beta.app; override with `POCKETLLM_XCODE=<path>` (the
+# env names predate the repo outgrowing PocketLLM) or by exporting
+# DEVELOPER_DIR yourself.
 
 # List the available recipes.
 _default:

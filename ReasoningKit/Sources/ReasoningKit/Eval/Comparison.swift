@@ -141,7 +141,7 @@ public struct ComparisonRow: Codable, Sendable, Equatable, Identifiable {
 }
 
 /// Whole-run system metrics. Token counts don't exist on this API, so
-/// throughput is characters/second (DIVERGENCES D-003); battery needs the
+/// throughput is characters/second (docs/divergences.md D-003); battery needs the
 /// app-side probe (UIDevice) and stays nil on the Mac/simulator.
 public struct RunMetrics: Codable, Sendable, Equatable {
     public var wallTime: TimeInterval

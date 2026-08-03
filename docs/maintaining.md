@@ -3,7 +3,7 @@
 The site is [Sphinx](https://www.sphinx-doc.org/) with the
 [Furo](https://pradyunsg.me/furo/) theme; every page is Markdown
 ([MyST](https://myst-parser.readthedocs.io/) — CommonMark plus directives), so
-writing here feels the same as writing the repo's other `.md` files.
+writing here feels the same as writing any other Markdown in the repo.
 
 ## Building locally
 
@@ -20,35 +20,36 @@ whatever `sphinx-build` is on your `PATH`. Builds run with `-W`: **warnings
 are errors**, locally and in CI, so a broken cross-reference or a malformed
 directive fails the build instead of shipping.
 
-## How the pages are sourced
+## Where the content lives
 
-Two kinds of page, worth keeping straight:
+Almost everything on this site is a normal page in `docs/` — edit the page,
+rebuild, done. That includes the [divergence ledger](divergences.md) and
+[Foreground runs & checkpointing](background.md), which used to live at the
+repository root as `DIVERGENCES.md` and `BACKGROUND_AND_CHECKPOINTING.md`
+and were folded into `docs/` in August 2026 (their history is preserved in
+git under the old paths).
 
-**Single-sourced pages** — thin wrappers that `include` a root Markdown file,
-so there is exactly one copy to edit:
+Two places are special:
 
-| Page | Renders |
-|---|---|
-| [Divergences](divergences.md) | `DIVERGENCES.md` |
-| [Foreground runs & checkpointing](background.md) | `BACKGROUND_AND_CHECKPOINTING.md` |
-| Test-plans section of [ReasoningKit](reasoningkit.md) | `ReasoningKit/TestPlans/README.md` |
+- The **test-plans section** of the [ReasoningKit page](reasoningkit.md) is
+  included from `ReasoningKit/TestPlans/README.md`, so the explanation stays
+  next to the `.xctestplan` files it describes. Edit that file, not the
+  page.
+- The **repo README** deliberately overlaps the landing page and
+  [Getting started](getting-started.md): the README is the GitHub front
+  door, the site goes deeper. When headline facts change (results, test
+  counts, requirements), give all three a quick pass.
 
-The wrappers skip the source file's own `#` title line with `:start-line: 1`
-and supply their own — if you retitle one of those files, retitle its wrapper
-page to match.
-
-**Hand-written pages** — everything else (`index`, `getting-started`, the
-three component pages, `python-tools`, this page). The landing page and
-`getting-started` deliberately overlap the repo README: the README stays the
-GitHub front door, the site goes deeper. When the README's headline facts
-change (results, requirements, recipes), give those two pages a quick pass.
+Some code comments cite ledger entries by number ("D-003") — those numbers
+are stable identifiers; keep them when editing the ledger.
 
 ## Adding a page
 
 1. Create `docs/your-page.md` with a single `#` title.
 2. Add it to one of the `toctree` blocks at the bottom of `docs/index.md` —
-   that's what puts it in the sidebar.
-3. `just docs` and fix anything `-W` flags.
+   that's what puts it in the sidebar (and with `-W`, a page in no toctree
+   fails the build).
+3. `just docs` and fix anything the build flags.
 
 ## Deploying
 

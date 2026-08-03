@@ -30,7 +30,7 @@ public enum MajorityVote {
     /// The key answers are pooled under. DIVERGENCE D-001: the book votes on
     /// raw extracted strings; we vote on `normalize(extract(answer))` so
     /// `14/3` and `\frac{14}{3}` pool together — a deliberate, logged
-    /// divergence that strictly reduces spurious ties (see DIVERGENCES.md).
+    /// divergence that strictly reduces spurious ties (see docs/divergences.md).
     ///
     /// The extract step here takes a `\boxed{…}` when present but never runs
     /// the bare-number fallback: the input is an answer candidate (typically

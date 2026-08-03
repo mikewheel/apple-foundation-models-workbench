@@ -30,7 +30,7 @@ struct GatingComplianceTests {
             .filter { $0.lastPathComponent.hasPrefix("Ch") && $0.pathExtension == "swift" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         // Chapters 1–5. The book's 6–8 need weight updates and per-token
-        // logprobs, so they are out of scope here (see DIVERGENCES.md).
+        // logprobs, so they are out of scope here (see docs/divergences.md).
         #expect(files.count == 5, "all five in-scope chapter suites are on disk")
 
         let nonUnitTags = [".device", ".parity", ".heavy", ".milestone"]

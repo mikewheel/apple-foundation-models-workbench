@@ -1,28 +1,80 @@
-# ReasoningLab — the demo app
+# ReasoningLab — the app that runs the experiment
 
-A self-contained iOS 27 app (iPhone 17 class) that turns the project's
-question into an experiment you can hold: **does inference-time technique
-measurably improve the on-device model at math?**
+ReasoningLab (shown on the home screen as **Reasoning Lab**) is a
+self-contained iOS 27 iPhone app that turns the project's question into an
+experiment you can hold: does inference-time technique measurably improve
+Apple's on-device model at math? Everything runs on the phone — the model,
+the MATH-500 dataset, even the math typesetting. The app never touches the
+network.
 
-## One screen flow
+## The flow
 
-1. **Pick a dataset** — Dev 25 (a coffee-break run) or the full MATH-500
-   (hours; keep the phone plugged in).
-2. **Configure the enhanced arm** — every knob the book turns and nothing
-   else: prompt template variant, editable chain-of-thought wording,
-   temperature / top-p / seed, self-consistency k + tie handling + early stop,
-   best-of-N, refinement rounds, response cap. Each control cites its book
-   section, and a built-in **guide** explains every knob in plain language for
-   the technically-curious non-LLM-expert.
-3. **Run** — every problem is answered twice: once by the model out of the box
-   (plain template, greedy), once by your enhanced pipeline. Live score race,
-   progress and ETA, battery/thermal telemetry, and a graceful Stop that keeps
-   partial results.
-4. **Dig in** — per-problem verdicts with filters ("arms differ" is where the
-   insight lives), run-level metrics (wall time, model calls, chars/sec,
-   battery drop, peak thermal state), and a KaTeX-typeset drill-down showing
-   the question, expected answer, both full responses, and a trace of what the
-   pipeline did. Math rendering is bundled KaTeX — fully offline.
+**1. Pick a dataset.** *Dev 25* (25 problems, five per difficulty level — a
+coffee-break run) or *Full MATH-500* (all 500 — hours; keep the phone
+plugged in).
+
+**2. Configure the enhanced arm.** The "Enhancements" screen exposes every
+knob the book turns and nothing else. Each technique section cites the book
+chapter it comes from, and a built-in guide — *What the Knobs Do*, ten short topics
+in original plain-English wording — explains every setting for the
+technically curious non-expert. The knobs:
+
+| Knob | Options (default) |
+|---|---|
+| Prompt template | The book's standard "Question:" wrapper, the "Problem:" variant, or no template at all |
+| Chain of thought | On/off (on), with the instruction text itself editable — default *"Explain step by step."* |
+| Self-consistency | On/off (on); 3–10 answers to collect (5); tie handling — count as no answer, or take the earliest (earliest); stop early once one answer has an unbeatable majority (on) |
+| Best-of-N | On/off (off); 2–8 candidates (3). Hidden while self-consistency is on — there, the same switch instead makes the scorer break vote ties |
+| Self-refinement | On/off (off); 1–3 critique rounds (1) |
+| Randomness | Temperature 0.1–1.5 (0.8) and top-p 0.5–1.0 (0.9) — used only by the multi-sample techniques; sampling seeds are fixed internally so runs stay reproducible |
+| Response limit | 256 / 512 / 1024 / 2048 tokens (1024) — set it too low and reasoning gets cut off mid-thought, which simply grades as wrong |
+
+**3. Run.** Every problem is answered twice — once by the model out of the
+box (plain template, greedy, one call), once through your enhanced pipeline —
+and both are graded on the spot. The run screen is a live worksheet: a score
+race between the two arms, progress with an ETA, battery and thermal
+readouts, and every problem's status as it happens. A "only where they
+disagree" filter jumps straight to the problems where the arms split, which
+is where the insight lives. *Stop* finishes the problem in flight and keeps
+everything graded so far; *Force stop* bails immediately and keeps everything
+except the problem in flight. You can also *Hide* the run screen and let the
+run continue while you look around the rest of the app.
+
+**4. Dig in.** A finished run shows both accuracies, the configuration, and
+cost telemetry: wall time, model calls, characters per second (tokens are
+hidden by Apple's API, so the app reports a true number in odd units),
+battery drop, and peak thermal state. Rows filter by *All*, *Arms differ*,
+*Enhanced wins*, *Baseline wins*, or *Both wrong*. Tapping a problem opens a
+KaTeX-typeset drill-down — the question, the expected answer, both full
+responses with the answer the grader extracted from each, and a trace of what
+the enhanced pipeline actually did ("self-consistency: 5 samples", "vote
+winner: 14/3", "refinement round 1: revision rejected"). KaTeX is bundled
+with the app, fonts and all, so the math renders offline.
+
+Verdicts are honest: **correct**, **incorrect**, **refused** (the model
+declined — safety filters sometimes trigger on innocuous math), and
+**error** (the problem never got a usable answer — rate limiting and
+context-window overflow land here, each labeled with what happened and what
+to change).
+
+## Interruptions are cheap by design
+
+iOS won't let an app compute for hours in the background, so a run pauses
+the moment you switch away — the full analysis lives in
+[Foreground runs & checkpointing](background.md). The app's answer is to
+make interruption cost almost nothing:
+
+- The screen stays awake for the whole run (dim it; over hours the display
+  can cost more battery than the inference).
+- A checkpoint — the complete run so far, every response included — is saved
+  every five problems, plus the moment the app leaves the foreground, on
+  stop, on error, and on completion. Each checkpoint atomically replaces the
+  last, so a run is always one file.
+- An interrupted run shows up in *Past runs* with a resume action (and on
+  the home screen, for the most recent one). Resume loads what was graded,
+  runs only the remainder, and merges the result into the same record — 
+  deliberately using the run's **original settings**, not whatever the
+  config screen says today, so one run never mixes two experiments.
 
 ## Running it
 
@@ -34,27 +86,19 @@ just lab-demo    # simulator, driven by a scripted stand-in model (DEBUG-only)
 
 :::{warning}
 The simulator reports the model as available and then fails every generation
-call — a simulator run completes in seconds with every problem marked `error`.
-Use `just lab-demo` to exercise the run screen, and a real device for real
-numbers. See [Getting started](getting-started.md) for the one-time device
-provisioning step.
+call — a simulator run completes in seconds with every problem marked
+`error`, and the results screen says so when most rows errored. Use
+`just lab-demo` to see the live run screen working (a deterministic stand-in
+answers slowly, with the baseline arm scoring ~55% and the enhanced arm
+~75%, so the race has a story), and a real device for real numbers. See
+[Getting started](getting-started.md) for the one-time provisioning step.
 :::
-
-## Long runs, interruptions, resume
-
-A run needs the app in the foreground with the screen on; the app disables the
-idle timer, checkpoints the full run state every five problems (and on
-backgrounding, stop, error, and completion), and offers resume for anything
-interrupted. Resume deliberately reuses the run's **original configuration**,
-not whatever the settings screen currently says, so one file never mixes two
-experiments. The full analysis — SDK evidence for why background runs are
-impossible, checkpoint mechanics, and ten plainly-stated limitations — is in
-[Foreground runs & checkpointing](background.md).
 
 ## Where results live
 
 Every run — finished, stopped, or interrupted — is one JSON file under the
-app's `Application Support/ReasoningKit/Comparisons/`, written atomically, and
-browsable in the app afterward. A 25-problem run is ~25 KB; a full MATH-500
-run is ~500 KB. Storage is local to the app container: deleting the app
-deletes every run.
+app's `Application Support/ReasoningKit/Comparisons/`, written atomically
+and browsable in the app afterward. A 25-problem run is a few tens of
+kilobytes; a full MATH-500 run is on the order of a megabyte, dominated by
+the stored response texts. Storage is local to the app container: deleting
+the app deletes every run.
