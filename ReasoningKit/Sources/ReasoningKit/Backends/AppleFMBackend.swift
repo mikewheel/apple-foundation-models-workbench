@@ -82,15 +82,38 @@ public struct AppleFMBackend: TextGenerator {
 
     public func generate(_ req: GenerationRequest) async throws -> GenerationResult {
         #if canImport(FoundationModels)
+        return try await Self.withTransientRetries(
+            policy: retryPolicy, telemetry: telemetry
+        ) {
+            try await respondOnce(req)
+        }
+        #else
+        throw ReasoningKitError.backendUnavailable(.appleFM, reason: "FoundationModels framework is not available on this platform.")
+        #endif
+    }
+
+    /// Runs `attempt`, retrying every transient failure within `policy` and
+    /// recording what happened.
+    ///
+    /// Deliberately free of any FoundationModels dependency and generic over
+    /// the work: this — not the framework call it wraps — is the behaviour
+    /// worth pinning, and the Mac build has no model to drive it with.
+    ///
+    /// Exactly one failure is recorded per call, never one per attempt. Three
+    /// retries of one throttle are one failure met three times, and counting
+    /// them separately would inflate every rate this telemetry exists to
+    /// measure.
+    static func withTransientRetries(
+        policy: RetryPolicy,
+        telemetry: FailureLog?,
+        now: @Sendable () -> Date = { Date() },
+        attempt work: () async throws -> GenerationResult
+    ) async throws -> GenerationResult {
         var attempt = 1
-        // The last transient failure survived so far. One record per
-        // generation call, not per attempt: three retries of one throttle are
-        // one failure met three times, and counting them separately would
-        // inflate every rate this telemetry exists to measure.
         var lastTransient: Error?
         while true {
             do {
-                let result = try await respondOnce(req)
+                let result = try await work()
                 // A call that succeeded only after fighting through transient
                 // failures still met them. Recording it here is the only place
                 // that ever shows up — the row it produced looks perfect.
@@ -105,7 +128,7 @@ public struct AppleFMBackend: TextGenerator {
                 // as re-runnable as a rate limit, and on a long unattended
                 // batch they are what actually spoils the numbers.
                 let transient = (error as? ReasoningKitError)?.isTransient ?? false
-                guard transient, attempt <= retryPolicy.maxRetries else {
+                guard transient, attempt <= policy.maxRetries else {
                     await telemetry?.record(RunFailure.capture(
                         error, attempts: attempt, recovered: false))
                     throw error
@@ -120,14 +143,11 @@ public struct AppleFMBackend: TextGenerator {
                 }
                 // Task.sleep throws on cancellation, so a stopped run does not
                 // sit out the remaining backoff before noticing.
-                try await Task.sleep(for: Self.retryDelay(
-                    retry: attempt, resetDate: resetDate, policy: retryPolicy))
+                try await Task.sleep(for: retryDelay(
+                    retry: attempt, resetDate: resetDate, policy: policy, now: now()))
                 attempt += 1
             }
         }
-        #else
-        throw ReasoningKitError.backendUnavailable(.appleFM, reason: "FoundationModels framework is not available on this platform.")
-        #endif
     }
 
     /// Recognises a failure of Apple's on-device safety classifier and
