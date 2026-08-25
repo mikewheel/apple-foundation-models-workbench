@@ -589,6 +589,38 @@ struct FailureTelemetryTests {
         #expect(run.droppedRecoveredFailures == 0)
     }
 
+    /// The real thing: three rows lifted from the MATH-500 run that prompted
+    /// this work, saved by a build that had none of these fields. It is on the
+    /// user's phone and it is resumable, so a decode that threw would delete
+    /// hours of work from the shelf without a word — `loadAll` drops anything
+    /// that fails.
+    ///
+    /// It also preserves what the failure used to look like, which is the
+    /// whole argument for the change: one useless sentence, no domain, no
+    /// code, nothing to aggregate.
+    @Test(.tags(.unit))
+    func theRunThatPromptedThisStillDecodes() throws {
+        let run = try Fixtures.load(ComparisonRun.self, from: "spoiled_math500_run.json")
+
+        #expect(run.dataset == "math500")
+        #expect(run.interrupted)
+        #expect(run.rows.count == 3)
+        #expect(run.recoveredFailures.isEmpty)
+        #expect(run.outageCooldowns == 0)
+
+        // No structured failure — that is the point. The old build had nowhere
+        // to put one.
+        let failedRow = try #require(run.rows.first { $0.baseline.verdict == .error })
+        #expect(failedRow.baseline.failure == nil)
+        #expect(failedRow.baselineText.contains("SensitiveContentAnalysisML error 15"))
+        #expect(failedRow.baselineText.contains("The operation couldn’t be completed"))
+
+        // The tell that made it diagnosable: it failed instantly. A content
+        // check that reached a verdict cannot return this fast, which is why
+        // the category is `.guardrailUnavailable` and not `.refused`.
+        #expect(failedRow.baseline.latency < 0.5)
+    }
+
     /// A run carrying telemetry round-trips it.
     @Test(.tags(.unit))
     func failureTelemetryRoundTripsThroughTheStore() throws {

@@ -1,0 +1,118 @@
+{
+ "config": {
+  "baseSeed": 0,
+  "bestOfN": 3,
+  "bestOfNEnabled": false,
+  "cotEnabled": true,
+  "cotPrompt": "Explain step by step. Provide mathematical justification for each leg of your solution as if you ate proving a theorem.",
+  "earlyStopOnMajority": true,
+  "maxNewTokens": 2048,
+  "promptVariant": "bookDefault",
+  "refinementEnabled": true,
+  "refinementIterations": 1,
+  "sampleCount": 5,
+  "selfConsistencyEnabled": true,
+  "temperature": 0.8,
+  "tiebreak": "firstAppearance",
+  "topP": 0.9
+ },
+ "dataset": "math500",
+ "finishedAt": 809319084.824447,
+ "id": "9662E07B-AFF9-4591-991A-CBC2AEF7CE0B",
+ "interrupted": true,
+ "metrics": {
+  "batteryEnd": 1,
+  "batteryStart": 0.8999999761581421,
+  "charactersPerSecond": 26.430293783115097,
+  "modelCalls": 223,
+  "peakThermalState": "fair",
+  "totalResponseCharacters": 86361,
+  "wallTime": 3267.5005699396133
+ },
+ "rows": [
+  {
+   "baseline": {
+    "extractedAnswer": "(3, \\frac{\\pi}{2})",
+    "latency": 4.338422060012817,
+    "responseLength": 558,
+    "truncated": false,
+    "uniqueID": "test/precalculus/807.json",
+    "verdict": "correct"
+   },
+   "baselineText": "To convert the point $(0, 3)$ in rectangular coordinates to polar coordinates $(r, \\theta)$, we use the following formulas:\n\n- $r = \\sqrt{x^2 + y^2}$\n- $\\theta = \\tan^{-1}\\left(\\frac{y}{x}\\right)$, adjusted for the correct quadrant.\n\nGiven:  \n$x = 0$, $y = 3$\n\nStep 1: Compute $r$:  \n$r = \\sqrt{0^2 + 3^2} = \\sqrt{9} = 3$\n\nStep 2: Compute $\\theta$:  \nSince $x = 0$ and $y = 3$ (positive), the point l [\u2026trimmed for the fixture]",
+   "enhanced": {
+    "extractedAnswer": "(3, \\frac{\\pi}{2})",
+    "latency": 33.618237459,
+    "responseLength": 741,
+    "truncated": false,
+    "uniqueID": "test/precalculus/807.json",
+    "verdict": "correct"
+   },
+   "enhancedText": "To convert the point $(0, 3)$ in rectangular coordinates to polar coordinates $(r, \\theta)$, where $r > 0$ and $0 \\le \\theta < 2\\pi$:\n\n1. **Radial distance $r$:**  \n   $$\n   r = \\sqrt{x^2 + y^2} = \\sqrt{0^2 + 3^2} = \\sqrt{9} = 3\n   $$  \n   Since $r > 0$, this is valid.\n\n2. **Angle $\\theta$:**  \n   The point $(0, 3)$ lies on the positive $y$-axis. The angle measured counterclockwise from the positi [\u2026trimmed for the fixture]",
+   "enhancedTrace": [
+    "chain-of-thought suffix appended",
+    "self-consistency: 3 samples, counts (3, (\\pi)/(2))\u00d73",
+    "vote winner: (3, (\\pi)/(2))",
+    "refinement round 1: revision accepted (score 2.341)"
+   ],
+   "modelCalls": 6,
+   "uniqueID": "test/precalculus/807.json"
+  },
+  {
+   "baseline": {
+    "extractedAnswer": "",
+    "latency": 0.045480208,
+    "responseLength": 0,
+    "truncated": false,
+    "uniqueID": "test/prealgebra/1622.json",
+    "verdict": "error"
+   },
+   "baselineText": "(error: The operation couldn\u2019t be completed. (com.apple.SensitiveContentAnalysisML error 15.))",
+   "enhanced": {
+    "extractedAnswer": "",
+    "latency": 0.027551458,
+    "responseLength": 0,
+    "truncated": false,
+    "uniqueID": "test/prealgebra/1622.json",
+    "verdict": "error"
+   },
+   "enhancedText": "(error: The operation couldn\u2019t be completed. (com.apple.SensitiveContentAnalysisML error 15.))",
+   "enhancedTrace": [
+    "chain-of-thought suffix appended",
+    "error: The operation couldn\u2019t be completed. (com.apple.SensitiveContentAnalysisML error 15.)"
+   ],
+   "modelCalls": 2,
+   "uniqueID": "test/prealgebra/1622.json"
+  },
+  {
+   "baseline": {
+    "extractedAnswer": "\\dfrac{12 + 3\\sqrt{2}}{2} + i\\dfrac{3\\sqrt{2} - 10}{2}",
+    "latency": 26.497618913650513,
+    "responseLength": 3216,
+    "truncated": false,
+    "uniqueID": "test/precalculus/990.json",
+    "verdict": "incorrect"
+   },
+   "baselineText": "We are given:\n\n- $ z = 2 + \\sqrt{2} - (3 + 3\\sqrt{2})i $\n- $ c = 2 - 3i $\n- $ w $ is the result of rotating $ z $ around $ c $ by $ \\frac{\\pi}{4} $ counter-clockwise.\n\nWe will use the formula for rotating a complex number around a point:\n\n$$\nw = \\text{rot}_{\\theta}(c + z) - c\n$$\n\nBut more precisely, the rotation formula is:\n\n$$\nw = (z - c) \\cdot e^{i\\theta} + c\n$$\n\nwhere:\n- $ z - c $ is the vector [\u2026trimmed for the fixture]",
+   "enhanced": {
+    "extractedAnswer": "6 - 5i",
+    "latency": 139.720578167,
+    "responseLength": 953,
+    "truncated": false,
+    "uniqueID": "test/precalculus/990.json",
+    "verdict": "correct"
+   },
+   "enhancedText": "We are given complex numbers $ z = 2 + \\sqrt{2} - (3 + 3\\sqrt{2})i $ and $ c = 2 - 3i $, and we are to rotate $ z $ around $ c $ by $ \\frac{\\pi}{4} $ counter-clockwise.\n\nUsing the rotation formula for complex numbers:\n$$\nw = (z - c) \\cdot e^{i\\pi/4} + c\n$$\nwhere $ e^{i\\pi/4} = \\frac{\\sqrt{2}}{2}(1 + i) $.\n\nFirst, compute $ z - c $:\n$$\nz - c = (2 + \\sqrt{2} - 3 - 3\\sqrt{2})i + (2 - 3) - (2 + \\sqrt{ [\u2026trimmed for the fixture]",
+   "enhancedTrace": [
+    "chain-of-thought suffix appended",
+    "self-consistency: 5 samples, counts 6 - 5i\u00d72, (-3sqrt(2) + 6)/(2) + (3sqrt(2) - 8)/(2)i\u00d71, (8 - 3sqrt(2))/(2) + i(3sqrt(2) - 10)/(2)\u00d71, 1 - 2i\u00d71",
+    "vote winner: 6 - 5i",
+    "refinement round 1: revision accepted (score 2.223)"
+   ],
+   "modelCalls": 8,
+   "uniqueID": "test/precalculus/990.json"
+  }
+ ],
+ "startedAt": 809315817.323373,
+ "totalProblems": 500
+}
