@@ -19,11 +19,44 @@ public actor FailureLog {
     /// carried into every saved-run JSON on the phone.
     public static let retainedRecoveredLimit = 500
 
-    /// Consecutive give-ups on a transient failure with no success between
-    /// them. Past `retrySuspensionThreshold` the fault is not transient at
-    /// all — it is this device, now — and retrying every remaining call is
-    /// pure cost. See `retriesSuspended`.
-    public static let retrySuspensionThreshold = 3
+    // Two failure shapes have to be told apart, and they look identical for
+    // the first few calls.
+    //
+    // A real MATH-500 run on iOS 27 lost 21 of 82 arms, and the losses were
+    // not scattered: they came in bursts of consecutive problems, every one
+    // failing in under a tenth of a second. That is not a content check
+    // reaching a verdict — it is the safety classifier being unavailable and
+    // failing instantly. Each burst ended by itself. Because the failures were
+    // instant the run sprinted through nine problems' worth of calls during
+    // one outage that, in wall-clock terms, lasted seconds.
+    //
+    // The other shape is the model simply not being there — the iOS Simulator,
+    // or a device in a bad state — where every call fails the same way forever.
+    //
+    // Per-call retries are too short to ride out the first (they add seconds;
+    // the outage lasts tens of seconds) and too expensive to spend on the
+    // second. So the run pauses between problems while a burst is underway,
+    // which paces it through an outage instead of racing through it, and gives
+    // up on both pausing and retrying once the evidence says nothing is coming
+    // back.
+
+    /// Consecutive terminal transient faults before the run starts pausing
+    /// between problems. Roughly two problems' worth, since a failed problem
+    /// gives up once per arm.
+    public static let outageCooldownThreshold = 4
+
+    /// How long to pause between problems while a burst is underway. Fixed
+    /// rather than escalating: the job is to pace the run through an outage of
+    /// tens of seconds, and an escalating wait would mostly punish the case
+    /// where nothing is coming back.
+    public static let outageCooldown = Duration.seconds(10)
+
+    /// Consecutive terminal transient faults — with no success at all in
+    /// between — before the run stops both retrying and pausing. Roughly eight
+    /// problems: long enough that no plausible outage is still being waited
+    /// out, short enough that a run against a model that isn't there finishes
+    /// in a couple of minutes instead of hours.
+    public static let retrySuspensionThreshold = 16
 
     private var currentUniqueID: String?
     private var currentArm: EvalArm?
@@ -72,19 +105,29 @@ public actor FailureLog {
         consecutiveTerminalFaults = 0
     }
 
-    /// Whether to stop retrying transient failures for now.
-    ///
-    /// Retrying is worth it when a fault is genuinely intermittent. When every
-    /// call fails the same way no matter how often it is retried — the model
-    /// is not there at all, which is what the iOS Simulator looks like, and
-    /// what a device in a bad state looks like too — the retries only multiply
-    /// the time a doomed run takes to finish. On a 500-problem batch that is
-    /// the difference between finding out in minutes and finding out in hours.
-    ///
-    /// Latched by consecutive give-ups, released by any success.
+    /// Whether to stop retrying transient failures for now. True only once the
+    /// streak is long enough that nothing is plausibly coming back; released
+    /// by any success.
     public func retriesSuspended() -> Bool {
         consecutiveTerminalFaults >= Self.retrySuspensionThreshold
     }
+
+    /// How long the run should wait before starting the next problem, or nil
+    /// to carry straight on.
+    ///
+    /// Non-nil only in the middle of a burst — long enough a streak to believe
+    /// an outage is underway, but not so long that nothing is coming back.
+    /// Waiting here is what actually saves the problems: the per-call retries
+    /// add seconds, and the outages that spoiled the reported run lasted tens.
+    public func outageCooldown() -> Duration? {
+        guard consecutiveTerminalFaults >= Self.outageCooldownThreshold,
+              consecutiveTerminalFaults < Self.retrySuspensionThreshold
+        else { return nil }
+        return Self.outageCooldown
+    }
+
+    /// Consecutive terminal transient faults, for the run record and tests.
+    public func faultStreak() -> Int { consecutiveTerminalFaults }
 
     /// Takes the failures recorded since the last `begin`, leaving the log
     /// empty for the next arm.

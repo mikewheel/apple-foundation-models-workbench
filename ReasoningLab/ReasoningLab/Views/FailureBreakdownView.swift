@@ -10,9 +10,11 @@ import ReasoningKit
 struct FailureBreakdownView: View {
     let breakdown: FailureBreakdown
     let droppedRecovered: Int
+    /// How many times the run paused to wait out a burst of failures.
+    let outageCooldowns: Int
 
     var body: some View {
-        if breakdown.isEmpty {
+        if breakdown.isEmpty && outageCooldowns == 0 {
             Label("No failures — every call reached the model.", systemImage: "checkmark.seal")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -44,6 +46,14 @@ struct FailureBreakdownView: View {
             }
             if droppedRecovered > 0 {
                 Text("\(droppedRecovered) further recovered failures were not kept (retention limit).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if outageCooldowns > 0 {
+                // Time the run spent deliberately doing nothing. Worth saying
+                // out loud: it inflates wall time, and a run that paused a lot
+                // met a struggling device even if it scored cleanly.
+                Text("Paused \(outageCooldowns) time\(outageCooldowns == 1 ? "" : "s") to wait out a burst of failures.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

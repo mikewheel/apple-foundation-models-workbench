@@ -199,6 +199,11 @@ public struct ComparisonRun: Codable, Sendable, Equatable, Identifiable {
     /// Recovered failures dropped past `FailureLog.retainedRecoveredLimit`.
     /// Reported rather than silently truncating the count.
     public var droppedRecoveredFailures: Int
+    /// How many times the run paused between problems to wait out a burst of
+    /// failures. Part of the record because it is time the run spent doing
+    /// nothing, and because a run that paused a lot met a struggling device
+    /// even if it ended up with a clean score.
+    public var outageCooldowns: Int
 
     public init(
         id: UUID,
@@ -211,7 +216,8 @@ public struct ComparisonRun: Codable, Sendable, Equatable, Identifiable {
         interrupted: Bool,
         metrics: RunMetrics,
         recoveredFailures: [RunFailure] = [],
-        droppedRecoveredFailures: Int = 0
+        droppedRecoveredFailures: Int = 0,
+        outageCooldowns: Int = 0
     ) {
         self.id = id
         self.dataset = dataset
@@ -224,6 +230,7 @@ public struct ComparisonRun: Codable, Sendable, Equatable, Identifiable {
         self.metrics = metrics
         self.recoveredFailures = recoveredFailures
         self.droppedRecoveredFailures = droppedRecoveredFailures
+        self.outageCooldowns = outageCooldowns
     }
 
     /// Hand-written so that runs saved before the failure-telemetry fields
@@ -246,6 +253,7 @@ public struct ComparisonRun: Codable, Sendable, Equatable, Identifiable {
             [RunFailure].self, forKey: .recoveredFailures) ?? []
         droppedRecoveredFailures = try c.decodeIfPresent(
             Int.self, forKey: .droppedRecoveredFailures) ?? 0
+        outageCooldowns = try c.decodeIfPresent(Int.self, forKey: .outageCooldowns) ?? 0
     }
 
     public var baselineCorrect: Int { rows.lazy.filter { $0.baseline.verdict == .correct }.count }
@@ -359,6 +367,7 @@ public struct ComparisonEngine: Sendable {
         var totalChars = 0
         var modelCalls = 0
         var interrupted = false
+        var cooldownsApplied = 0
 
         continuation.yield(.started(total: problems.count))
 
@@ -367,6 +376,22 @@ public struct ComparisonEngine: Sendable {
             if Task.isCancelled || stopRequested {
                 interrupted = true
                 break
+            }
+
+            // Pace the run through an outage rather than sprinting through it.
+            // The failures that spoil a batch this way are instantaneous, so
+            // without this the run burns through problems as fast as it can
+            // read them — losing every one to a fault that clears on its own a
+            // few tens of seconds later. Cancellation-aware, so a stop request
+            // is not made to sit out the wait.
+            if let cooldown = await telemetry?.outageCooldown() {
+                cooldownsApplied += 1
+                do {
+                    try await Task.sleep(for: cooldown)
+                } catch {
+                    interrupted = true
+                    break
+                }
             }
 
             let baselineOutcome = await runBaselineArm(problem: problem, config: config)
@@ -415,7 +440,8 @@ public struct ComparisonEngine: Sendable {
             interrupted: interrupted,
             metrics: metrics,
             recoveredFailures: await telemetry?.recovered() ?? [],
-            droppedRecoveredFailures: await telemetry?.droppedRecoveredCount() ?? 0)
+            droppedRecoveredFailures: await telemetry?.droppedRecoveredCount() ?? 0,
+            outageCooldowns: cooldownsApplied)
     }
 
     // MARK: - Arms

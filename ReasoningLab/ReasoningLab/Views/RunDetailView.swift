@@ -130,7 +130,8 @@ struct RunDetailView: View {
             Section("Failures") {
                 FailureBreakdownView(
                     breakdown: breakdown,
-                    droppedRecovered: run.droppedRecoveredFailures)
+                    droppedRecovered: run.droppedRecoveredFailures,
+                    outageCooldowns: run.outageCooldowns)
             }
 
             Section {

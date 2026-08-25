@@ -300,6 +300,52 @@ struct FailureTelemetryTests {
         #expect(delay == .seconds(5))
     }
 
+    /// The shape that spoiled the reported run: a burst of instantaneous
+    /// failures across consecutive problems, clearing by itself. Per-call
+    /// retries add seconds and the outage lasts tens of them, so what actually
+    /// saves the problems is the run pausing between them.
+    @Test(.tags(.unit))
+    func aBurstOfFaultsAsksTheRunToPauseBetweenProblems() async throws {
+        let log = FailureLog()
+        #expect(await log.outageCooldown() == nil, "no pause before there is evidence")
+
+        for _ in 0..<FailureLog.outageCooldownThreshold {
+            await log.record(RunFailure.capture(Self.guardrailError, recovered: false))
+        }
+        #expect(await log.outageCooldown() == FailureLog.outageCooldown)
+        #expect(await log.retriesSuspended() == false, "still retrying — this may yet clear")
+
+        // The outage clears.
+        await log.noteSuccess()
+        #expect(await log.outageCooldown() == nil)
+    }
+
+    /// Past the point where an outage is a plausible explanation, the run
+    /// stops both pausing and retrying: nothing is coming back, and a
+    /// 500-problem batch must not spend hours discovering that.
+    @Test(.tags(.unit))
+    func aLongEnoughStreakStopsThePausingToo() async throws {
+        let log = FailureLog()
+        for _ in 0..<FailureLog.retrySuspensionThreshold {
+            await log.record(RunFailure.capture(Self.guardrailError, recovered: false))
+        }
+        #expect(await log.retriesSuspended())
+        #expect(await log.outageCooldown() == nil, "no more waiting once it is hopeless")
+        #expect(await log.faultStreak() == FailureLog.retrySuspensionThreshold)
+    }
+
+    /// Only transient faults count toward a burst. A run losing every problem
+    /// to refusals is not an outage and must not be paced as one.
+    @Test(.tags(.unit))
+    func nonTransientFailuresDoNotCountTowardAnOutage() async throws {
+        let log = FailureLog()
+        for _ in 0..<(FailureLog.outageCooldownThreshold * 2) {
+            await log.record(RunFailure.capture(ReasoningKitError.refused("no"), recovered: false))
+        }
+        #expect(await log.outageCooldown() == nil)
+        #expect(await log.retriesSuspended() == false)
+    }
+
     /// The iOS Simulator reports the model as available and then fails every
     /// call with exactly this fault, permanently. Retrying all of them turns a
     /// run that should fail in seconds into one that fails in minutes — and on
