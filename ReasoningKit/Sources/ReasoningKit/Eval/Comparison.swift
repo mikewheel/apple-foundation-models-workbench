@@ -191,6 +191,14 @@ public struct ComparisonRun: Codable, Sendable, Equatable, Identifiable {
     public var totalProblems: Int
     public var interrupted: Bool
     public var metrics: RunMetrics
+    /// Failures a retry recovered from, so they never reached a row. Kept
+    /// because they are otherwise invisible: the run's scores look untouched
+    /// while the device is quietly failing more and more often. Optional so
+    /// runs recorded before this field existed still decode.
+    public var recoveredFailures: [RunFailure]
+    /// Recovered failures dropped past `FailureLog.retainedRecoveredLimit`.
+    /// Reported rather than silently truncating the count.
+    public var droppedRecoveredFailures: Int
 
     public init(
         id: UUID,
@@ -201,7 +209,9 @@ public struct ComparisonRun: Codable, Sendable, Equatable, Identifiable {
         rows: [ComparisonRow],
         totalProblems: Int,
         interrupted: Bool,
-        metrics: RunMetrics
+        metrics: RunMetrics,
+        recoveredFailures: [RunFailure] = [],
+        droppedRecoveredFailures: Int = 0
     ) {
         self.id = id
         self.dataset = dataset
@@ -212,6 +222,30 @@ public struct ComparisonRun: Codable, Sendable, Equatable, Identifiable {
         self.totalProblems = totalProblems
         self.interrupted = interrupted
         self.metrics = metrics
+        self.recoveredFailures = recoveredFailures
+        self.droppedRecoveredFailures = droppedRecoveredFailures
+    }
+
+    /// Hand-written so that runs saved before the failure-telemetry fields
+    /// existed still decode. `ComparisonStore.loadAll` drops anything that
+    /// throws, so a synthesized initializer — which requires every
+    /// non-optional key to be present — would silently delete the user's
+    /// existing runs from the shelf rather than fail loudly.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        dataset = try c.decode(String.self, forKey: .dataset)
+        config = try c.decode(TechniqueConfig.self, forKey: .config)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        finishedAt = try c.decode(Date.self, forKey: .finishedAt)
+        rows = try c.decode([ComparisonRow].self, forKey: .rows)
+        totalProblems = try c.decode(Int.self, forKey: .totalProblems)
+        interrupted = try c.decode(Bool.self, forKey: .interrupted)
+        metrics = try c.decode(RunMetrics.self, forKey: .metrics)
+        recoveredFailures = try c.decodeIfPresent(
+            [RunFailure].self, forKey: .recoveredFailures) ?? []
+        droppedRecoveredFailures = try c.decodeIfPresent(
+            Int.self, forKey: .droppedRecoveredFailures) ?? 0
     }
 
     public var baselineCorrect: Int { rows.lazy.filter { $0.baseline.verdict == .correct }.count }
@@ -271,10 +305,19 @@ public actor RunStopper {
 public struct ComparisonEngine: Sendable {
     let generator: any TextGenerator
     let probe: any MetricsProbe
+    /// Shared with the backend, so failures the backend retried away are
+    /// attributed to the problem and arm that met them. Nil disables failure
+    /// telemetry entirely; rows still record their own terminal failure.
+    let telemetry: FailureLog?
 
-    public init(generator: any TextGenerator = AppleFMBackend(), probe: any MetricsProbe = SystemMetricsProbe()) {
+    public init(
+        generator: any TextGenerator = AppleFMBackend(),
+        probe: any MetricsProbe = SystemMetricsProbe(),
+        telemetry: FailureLog? = nil
+    ) {
         self.generator = generator
         self.probe = probe
+        self.telemetry = telemetry
     }
 
     public func run(
@@ -370,7 +413,9 @@ public struct ComparisonEngine: Sendable {
             rows: rows,
             totalProblems: problems.count,
             interrupted: interrupted,
-            metrics: metrics)
+            metrics: metrics,
+            recoveredFailures: await telemetry?.recovered() ?? [],
+            droppedRecoveredFailures: await telemetry?.droppedRecoveredCount() ?? 0)
     }
 
     // MARK: - Arms
@@ -386,14 +431,16 @@ public struct ComparisonEngine: Sendable {
     private func runBaselineArm(problem: MathProblem, config: TechniqueConfig) async -> ArmOutcome {
         let prompt = PromptTemplates.math(question: problem.problem, variant: config.promptVariant)
         let start = ContinuousClock.now
+        await telemetry?.begin(uniqueID: problem.uniqueID, arm: .baseline)
         do {
             let result = try await generator.generate(GenerationRequest(
                 prompt: prompt, sampling: .greedy, maxNewTokens: config.maxNewTokens))
             return await grade(
                 problem: problem, text: result.text, result: result,
-                latencyFallback: start, trace: ["plain template, greedy"], calls: 1)
+                latencyFallback: start, trace: ["plain template, greedy"], calls: 1, arm: .baseline)
         } catch {
-            return errorOutcome(problem: problem, error: error, since: start, calls: 1)
+            return await errorOutcome(
+                problem: problem, error: error, since: start, calls: 1, arm: .baseline)
         }
     }
 
@@ -403,6 +450,7 @@ public struct ComparisonEngine: Sendable {
         let start = ContinuousClock.now
         var trace: [String] = []
         var calls = 0
+        await telemetry?.begin(uniqueID: problem.uniqueID, arm: .enhanced)
 
         var prompt = PromptTemplates.math(question: problem.problem, variant: config.promptVariant)
         if config.cotEnabled {
@@ -497,7 +545,8 @@ public struct ComparisonEngine: Sendable {
                 trace: trace,
                 calls: calls)
         } catch {
-            var outcome = errorOutcome(problem: problem, error: error, since: start, calls: calls + 1)
+            var outcome = await errorOutcome(
+                problem: problem, error: error, since: start, calls: calls + 1, arm: .enhanced)
             outcome.trace = trace + outcome.trace
             return outcome
         }
@@ -545,7 +594,7 @@ public struct ComparisonEngine: Sendable {
 
     private func grade(
         problem: MathProblem, text: String, result: GenerationResult,
-        latencyFallback: ContinuousClock.Instant, trace: [String], calls: Int
+        latencyFallback: ContinuousClock.Instant, trace: [String], calls: Int, arm: EvalArm
     ) async -> ArmOutcome {
         do {
             let answer = try AnswerExtraction.extractFinalCandidate(text)
@@ -564,53 +613,93 @@ public struct ComparisonEngine: Sendable {
                 trace: trace,
                 calls: calls)
         } catch {
-            return errorOutcome(problem: problem, error: error, since: latencyFallback, calls: calls)
+            return await errorOutcome(
+                problem: problem, error: error, since: latencyFallback, calls: calls, arm: arm)
         }
     }
 
     private func errorOutcome(
-        problem: MathProblem, error: Error, since start: ContinuousClock.Instant, calls: Int
-    ) -> ArmOutcome {
-        let failure = Self.describe(failure: error)
+        problem: MathProblem, error: Error, since start: ContinuousClock.Instant,
+        calls: Int, arm: EvalArm
+    ) async -> ArmOutcome {
+        let failure = await resolveFailure(error, arm: arm, uniqueID: problem.uniqueID)
+        let rendered = Self.describe(failure)
         return ArmOutcome(
             row: EvalRow(
                 uniqueID: problem.uniqueID,
-                verdict: failure.verdict,
+                verdict: rendered.verdict,
                 extractedAnswer: "",
                 tokenCount: nil,
                 latency: Self.seconds(since: start),
-                responseLength: 0),
-            text: failure.text,
-            trace: [failure.note],
+                responseLength: 0,
+                failure: failure),
+            text: rendered.text,
+            trace: [rendered.note],
             calls: calls)
+    }
+
+    /// The failure record to attach to a row.
+    ///
+    /// The backend's own record wins when there is one, because only the
+    /// backend knows how many attempts it made before giving up. Errors that
+    /// never reached the backend — the verifier throwing, a cancellation — are
+    /// captured here instead.
+    private func resolveFailure(
+        _ error: Error, arm: EvalArm, uniqueID: String
+    ) async -> RunFailure {
+        let recorded = await telemetry?.drainPending() ?? []
+        if var terminal = recorded.last(where: { !$0.recovered }) {
+            terminal.arm = arm
+            terminal.uniqueID = uniqueID
+            return terminal
+        }
+        return RunFailure.capture(error, arm: arm, uniqueID: uniqueID)
     }
 
     /// The verdict stays coarse — `.refused` or `.error`, the two categories
     /// persisted reports already decode — while the row text and trace carry
-    /// the distinction that matters when reading a spoiled batch: a rate limit
-    /// that outlasted the backend's retries and a context overflow are both
-    /// the harness's problem, not the model's, and must not read as one more
+    /// the distinction that matters when reading a spoiled batch. A rate limit
+    /// that outlasted the backend's retries, a context overflow, and a safety
+    /// check that failed to run are all the system's or the harness's problem
+    /// rather than the model's, and none of them may read as one more
     /// anonymous failure.
-    private static func describe(failure error: Error) -> (verdict: Verdict, text: String, note: String) {
-        guard let kitError = error as? ReasoningKitError else {
-            return (.error, "(error: \(error.localizedDescription))",
-                    "error: \(error.localizedDescription)")
-        }
-        switch kitError {
+    private static func describe(_ failure: RunFailure) -> (verdict: Verdict, text: String, note: String) {
+        let attempts = failure.attempts > 1 ? " after \(failure.attempts) attempts" : ""
+        switch failure.category {
         case .refused:
             return (.refused, "(the model declined to answer)", "model refused")
-        case .rateLimited(let resetDate):
-            let hint = resetDate.map { " — limit resets \($0)" } ?? ""
+        case .rateLimited:
+            // The reset hint is the only clue about how long the throttle
+            // lasted, so it stays in the trace where a spoiled batch is read.
+            let hint = failure.metadata["resetDate"].map { " — limit resets \($0)" } ?? ""
             return (.error,
                     "(rate limited: the system model throttled this run\(hint))",
-                    "error: rate limited, retries exhausted\(hint)")
-        case .contextOverflow(let detail):
+                    "error: rate limited, retries exhausted\(attempts)\(hint)")
+        case .contextOverflow:
             return (.error,
-                    "(context overflow: \(detail))",
-                    "error: context window exceeded — \(detail)")
-        default:
-            return (.error, "(error: \(error.localizedDescription))",
-                    "error: \(error.localizedDescription)")
+                    "(context overflow: \(failure.message))",
+                    "error: context window exceeded — \(failure.message)")
+        case .guardrailUnavailable:
+            // Named precisely on purpose: this is the on-device safety check
+            // breaking, not the content being judged unsafe, and reading it as
+            // a refusal would turn an infrastructure fault into a claim about
+            // the question.
+            return (.error,
+                    "(the on-device safety check failed to run — \(failure.causeSignature); the question was never judged unsafe)",
+                    "error: safety check unavailable (\(failure.causeSignature))\(attempts)")
+        case .timeout:
+            return (.error,
+                    "(timed out waiting for the model)",
+                    "error: model timed out\(attempts)")
+        case .grading:
+            return (.error,
+                    "(the verifier failed on this response: \(failure.message))",
+                    "error: grading failed — \(failure.message)")
+        case .cancelled:
+            return (.error, "(the run was stopped before this finished)", "error: cancelled")
+        case .unsupported, .backendUnavailable, .unknown:
+            return (.error, "(error: \(failure.message))",
+                    "error: \(failure.message) [\(failure.signature)]")
         }
     }
 

@@ -33,9 +33,14 @@ public struct AppleFMBackend: TextGenerator {
     public let id: BackendID = .appleFM
     public var capabilities: BackendCapabilities { BackendRegistry.capabilities(for: .appleFM) }
     public var retryPolicy: RetryPolicy
+    /// Where failed attempts are recorded. Optional because most callers only
+    /// want text out; a run that wants to know how hard the device fought to
+    /// produce that text passes one in.
+    public var telemetry: FailureLog?
 
-    public init(retryPolicy: RetryPolicy = RetryPolicy()) {
+    public init(retryPolicy: RetryPolicy = RetryPolicy(), telemetry: FailureLog? = nil) {
         self.retryPolicy = retryPolicy
+        self.telemetry = telemetry
     }
 
     /// Whether the FoundationModels framework exists at runtime on this OS.
@@ -77,24 +82,86 @@ public struct AppleFMBackend: TextGenerator {
 
     public func generate(_ req: GenerationRequest) async throws -> GenerationResult {
         #if canImport(FoundationModels)
-        var retries = 0
+        var attempt = 1
+        // The last transient failure survived so far. One record per
+        // generation call, not per attempt: three retries of one throttle are
+        // one failure met three times, and counting them separately would
+        // inflate every rate this telemetry exists to measure.
+        var lastTransient: Error?
         while true {
             do {
-                return try await respondOnce(req)
-            } catch let error as ReasoningKitError {
-                guard case .rateLimited(let resetDate) = error, retries < retryPolicy.maxRetries else {
+                let result = try await respondOnce(req)
+                // A call that succeeded only after fighting through transient
+                // failures still met them. Recording it here is the only place
+                // that ever shows up — the row it produced looks perfect.
+                if let lastTransient {
+                    await telemetry?.record(RunFailure.capture(
+                        lastTransient, attempts: attempt, recovered: true))
+                }
+                return result
+            } catch {
+                // Every transient category retries, not just throttling: a
+                // safety check that failed to run and a framework timeout are
+                // as re-runnable as a rate limit, and on a long unattended
+                // batch they are what actually spoils the numbers.
+                let transient = (error as? ReasoningKitError)?.isTransient ?? false
+                guard transient, attempt <= retryPolicy.maxRetries else {
+                    await telemetry?.record(RunFailure.capture(
+                        error, attempts: attempt, recovered: false))
                     throw error
                 }
-                retries += 1
+                lastTransient = error
+
+                let resetDate: Date?
+                if case .rateLimited(let date) = error as? ReasoningKitError {
+                    resetDate = date
+                } else {
+                    resetDate = nil
+                }
                 // Task.sleep throws on cancellation, so a stopped run does not
                 // sit out the remaining backoff before noticing.
                 try await Task.sleep(for: Self.retryDelay(
-                    retry: retries, resetDate: resetDate, policy: retryPolicy))
+                    retry: attempt, resetDate: resetDate, policy: retryPolicy))
+                attempt += 1
             }
         }
         #else
         throw ReasoningKitError.backendUnavailable(.appleFM, reason: "FoundationModels framework is not available on this platform.")
         #endif
+    }
+
+    /// Recognises a failure of Apple's on-device safety classifier and
+    /// translates it into `.guardrailUnavailable`; returns nil for anything
+    /// else, so callers can fall through to the framework's own error types.
+    ///
+    /// The classifier that gates Foundation Models lives in the private
+    /// `SensitiveContentAnalysisML` framework (its `SCMLSafetyGuardrail` runs
+    /// a model of its own behind an asset lock and a semaphore). When that
+    /// machinery fails to run — as opposed to running and judging the content
+    /// unsafe — the framework leaks its `NSError` straight through
+    /// `session.respond` rather than converting it into a
+    /// `LanguageModelError.guardrailViolation`. It therefore matches no
+    /// framework case, and before this it reached a run as an anonymous
+    /// `.error` whose only description was "The operation couldn't be
+    /// completed."
+    ///
+    /// The chain is walked, not just the top level: the subsystem's error is
+    /// sometimes wrapped by the time it surfaces.
+    ///
+    /// Free of any FoundationModels dependency on purpose — it is plain
+    /// `NSError` inspection, so it stays testable on every platform.
+    static func guardrailSubsystemFailure(_ error: Error) -> ReasoningKitError? {
+        let ns = error as NSError
+        if RunFailure.isGuardrailSubsystem(ns.domain) {
+            return .guardrailUnavailable(
+                domain: ns.domain, code: ns.code, detail: ns.localizedDescription)
+        }
+        guard let hit = RunFailure.chain(of: error)
+            .first(where: { RunFailure.isGuardrailSubsystem($0.domain) })
+        else { return nil }
+        return .guardrailUnavailable(
+            domain: hit.domain, code: hit.code,
+            detail: "surfaced beneath \(ns.domain) \(ns.code): \(hit.message)")
     }
 
     /// How long to wait before retry number `retry` (1-based). Prefers the
@@ -190,9 +257,17 @@ public struct AppleFMBackend: TextGenerator {
     /// actually declaring the new type — the Mac build (`swift test`) still
     /// runs against the 26 SDK, where naming it would not compile.
     ///
-    /// Only the three categories the eval harness reports on are translated;
-    /// everything else propagates untouched rather than being flattened.
+    /// Everything the harness reports on is translated; anything else
+    /// propagates untouched rather than being flattened.
     static func mapped(_ error: Error) -> Error {
+        // Checked before the framework enums: Apple's safety classifier can
+        // fail to *run*, and when it does the framework leaks the subsystem's
+        // own NSError instead of converting it into a guardrail violation. It
+        // is not any `LanguageModelError` case, so without this it would reach
+        // a run as an anonymous `.error` reading "The operation couldn't be
+        // completed." It is also transient, which is the part that matters.
+        if let guardrail = guardrailSubsystemFailure(error) { return guardrail }
+
         #if canImport(FoundationModels, _version: 2.0)
         if #available(iOS 27.0, macOS 27.0, *), let modern = error as? LanguageModelError {
             switch modern {
@@ -204,6 +279,8 @@ public struct AppleFMBackend: TextGenerator {
             case .contextSizeExceeded(let context):
                 return ReasoningKitError.contextOverflow(
                     "\(context.tokenCount) tokens against a \(context.contextSize)-token window — lower maxNewTokens or shorten the prompt")
+            case .timeout(let context):
+                return ReasoningKitError.timedOut(context.debugDescription)
             default:
                 return error
             }

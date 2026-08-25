@@ -48,16 +48,20 @@ public struct EvalHarness: Sendable {
                 // A per-problem failure is a row, never an aborted run:
                 // refusals get their own verdict (plan §6.5), everything else
                 // is `.error`. Latency is still the real elapsed time.
-                let refused: Bool
-                if case ReasoningKitError.refused = error { refused = true } else { refused = false }
+                //
+                // The full failure record rides along on the row, so a report
+                // full of `.error` can be diagnosed after the fact instead of
+                // only counted.
+                let failure = RunFailure.capture(error, uniqueID: problem.uniqueID)
                 rows.append(EvalRow(
                     uniqueID: problem.uniqueID,
-                    verdict: refused ? .refused : .error,
+                    verdict: failure.category == .refused ? .refused : .error,
                     extractedAnswer: "",
                     tokenCount: nil,
                     latency: Date().timeIntervalSince(problemStart),
                     responseLength: 0,
-                    truncated: false))
+                    truncated: false,
+                    failure: failure))
             }
         }
 

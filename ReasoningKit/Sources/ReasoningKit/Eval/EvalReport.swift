@@ -25,6 +25,12 @@ public struct EvalRow: Sendable, Codable, Equatable {
     /// A generation that hits the response-token cap marks the row instead of
     /// silently looking like a short answer (plan §6.2).
     public var truncated: Bool
+    /// What went wrong, when the verdict is `.error` or `.refused`. The
+    /// verdict says only which of the two happened; this says which failure it
+    /// was, with the domain, code, framework metadata and underlying-error
+    /// chain needed to tell one anonymous `.error` from another. Optional so
+    /// runs recorded before this field existed still decode.
+    public var failure: RunFailure?
 
     public init(
         uniqueID: String,
@@ -33,7 +39,8 @@ public struct EvalRow: Sendable, Codable, Equatable {
         tokenCount: Int?,
         latency: TimeInterval,
         responseLength: Int,
-        truncated: Bool = false
+        truncated: Bool = false,
+        failure: RunFailure? = nil
     ) {
         self.uniqueID = uniqueID
         self.verdict = verdict
@@ -42,6 +49,7 @@ public struct EvalRow: Sendable, Codable, Equatable {
         self.latency = latency
         self.responseLength = responseLength
         self.truncated = truncated
+        self.failure = failure
     }
 }
 

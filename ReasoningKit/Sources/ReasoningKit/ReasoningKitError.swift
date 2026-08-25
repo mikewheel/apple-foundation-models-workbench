@@ -38,6 +38,18 @@ public enum ReasoningKitError: Error, Equatable, CustomStringConvertible {
     /// budget, not the model — so it must not read like a model failure.
     case contextOverflow(String)
 
+    /// The on-device safety classifier that gates every generation failed to
+    /// *run*. Emphatically not `.refused`: there the guardrail ran and
+    /// returned a verdict on the content, which is a fact about the prompt.
+    /// Here it broke before reaching one, which is a fact about the device —
+    /// a maths benchmark trips this exactly as often as anything else does.
+    /// Transient, so `AppleFMBackend` retries it (see `isTransient`).
+    case guardrailUnavailable(domain: String, code: Int, detail: String)
+
+    /// The framework gave up waiting on the model. Transient, and its own
+    /// category so it is not mistaken for the model producing nothing.
+    case timedOut(String)
+
     public var description: String {
         switch self {
         case .unimplemented(let symbol):
@@ -55,6 +67,24 @@ public enum ReasoningKitError: Error, Equatable, CustomStringConvertible {
             return "ReasoningKit: the system model rate-limited the request and retries were exhausted\(hint)"
         case .contextOverflow(let detail):
             return "ReasoningKit: context window exceeded — \(detail)"
+        case .guardrailUnavailable(let domain, let code, let detail):
+            return "ReasoningKit: the on-device safety check failed to run (\(domain) \(code)) — \(detail)"
+        case .timedOut(let detail):
+            return "ReasoningKit: the model timed out — \(detail)"
+        }
+    }
+
+    /// Whether retrying this error could plausibly succeed. Drives
+    /// `AppleFMBackend`'s retry loop: a refusal or a context overflow is
+    /// deterministic and retrying it only burns battery, while a throttle, a
+    /// timeout, and a safety check that failed to run are all transient.
+    public var isTransient: Bool {
+        switch self {
+        case .rateLimited, .guardrailUnavailable, .timedOut:
+            return true
+        case .unimplemented, .resourceMissing, .invalidInput,
+             .backendUnavailable, .refused, .contextOverflow:
+            return false
         }
     }
 }
