@@ -19,8 +19,15 @@ public actor FailureLog {
     /// carried into every saved-run JSON on the phone.
     public static let retainedRecoveredLimit = 500
 
+    /// Consecutive give-ups on a transient failure with no success between
+    /// them. Past `retrySuspensionThreshold` the fault is not transient at
+    /// all — it is this device, now — and retrying every remaining call is
+    /// pure cost. See `retriesSuspended`.
+    public static let retrySuspensionThreshold = 3
+
     private var currentUniqueID: String?
     private var currentArm: EvalArm?
+    private var consecutiveTerminalFaults = 0
     /// Failures for the arm in flight, awaiting `drainPending`.
     private var pending: [RunFailure] = []
     /// Every recovered failure of the run so far, up to the retention limit.
@@ -52,7 +59,31 @@ public actor FailureLog {
             } else {
                 recoveredDropped += 1
             }
+            // A recovery proves the fault really is transient.
+            consecutiveTerminalFaults = 0
+        } else if stamped.category.isTransient {
+            consecutiveTerminalFaults += 1
         }
+    }
+
+    /// Called when a generation succeeds, so a device that comes back works
+    /// its way out of the suspension.
+    public func noteSuccess() {
+        consecutiveTerminalFaults = 0
+    }
+
+    /// Whether to stop retrying transient failures for now.
+    ///
+    /// Retrying is worth it when a fault is genuinely intermittent. When every
+    /// call fails the same way no matter how often it is retried — the model
+    /// is not there at all, which is what the iOS Simulator looks like, and
+    /// what a device in a bad state looks like too — the retries only multiply
+    /// the time a doomed run takes to finish. On a 500-problem batch that is
+    /// the difference between finding out in minutes and finding out in hours.
+    ///
+    /// Latched by consecutive give-ups, released by any success.
+    public func retriesSuspended() -> Bool {
+        consecutiveTerminalFaults >= Self.retrySuspensionThreshold
     }
 
     /// Takes the failures recorded since the last `begin`, leaving the log

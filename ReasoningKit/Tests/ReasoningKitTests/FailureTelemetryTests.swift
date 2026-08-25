@@ -262,6 +262,134 @@ struct FailureTelemetryTests {
         #expect(await log.recovered().isEmpty, "nothing recovered — it never succeeded")
     }
 
+    /// A throttle and an internal fault are asking for different things. The
+    /// throttle wants us to wait; the fault just needs another go. Backing
+    /// both off on the same schedule would add hours to a 500-problem run.
+    @Test(.tags(.unit))
+    func aFaultBacksOffFasterThanAThrottle() {
+        let policy = AppleFMBackend.RetryPolicy(
+            maxRetries: 3, baseDelay: 2, maxDelay: 60, faultBaseDelay: 0.5)
+
+        let throttle = AppleFMBackend.retryDelay(
+            retry: 1, for: ReasoningKitError.rateLimited(resetDate: nil), policy: policy)
+        let fault = AppleFMBackend.retryDelay(
+            retry: 1, for: Self.guardrailError, policy: policy)
+        #expect(throttle == .seconds(2))
+        #expect(fault == .milliseconds(500))
+        #expect(fault < throttle)
+
+        // Still doubles, and still clamped.
+        #expect(AppleFMBackend.retryDelay(retry: 3, for: Self.guardrailError, policy: policy)
+                == .seconds(2))
+        let steep = AppleFMBackend.RetryPolicy(
+            maxRetries: 9, baseDelay: 2, maxDelay: 3, faultBaseDelay: 1)
+        #expect(AppleFMBackend.retryDelay(retry: 8, for: Self.guardrailError, policy: steep)
+                == .seconds(3))
+    }
+
+    /// A rate limit's reset hint still wins on the throttling path — the
+    /// per-category split must not have quietly bypassed it.
+    @Test(.tags(.unit))
+    func theResetHintStillDrivesTheThrottlingPath() {
+        let policy = AppleFMBackend.RetryPolicy(maxRetries: 3, baseDelay: 2, maxDelay: 60)
+        let now = Date(timeIntervalSinceReferenceDate: 1_000_000)
+        let delay = AppleFMBackend.retryDelay(
+            retry: 1,
+            for: ReasoningKitError.rateLimited(resetDate: now.addingTimeInterval(5)),
+            policy: policy, now: now)
+        #expect(delay == .seconds(5))
+    }
+
+    /// The iOS Simulator reports the model as available and then fails every
+    /// call with exactly this fault, permanently. Retrying all of them turns a
+    /// run that should fail in seconds into one that fails in minutes — and on
+    /// a device in a bad state, into hours. After enough consecutive give-ups
+    /// the retries stop.
+    @Test(.tags(.unit))
+    func retriesAreSuspendedOnceAFaultProvesPermanent() async throws {
+        let log = FailureLog()
+        let policy = Self.instantPolicy
+
+        // Enough failed calls to latch the breaker.
+        for _ in 0..<FailureLog.retrySuspensionThreshold {
+            let counter = AttemptCounter(failures: .max)
+            await #expect(throws: ReasoningKitError.self) {
+                _ = try await AppleFMBackend.withTransientRetries(
+                    policy: policy, telemetry: log
+                ) {
+                    if await counter.next() { throw Self.guardrailError }
+                    return Self.succeed()
+                }
+            }
+        }
+        #expect(await log.retriesSuspended())
+
+        // The next call must fail on its first attempt, not its fourth.
+        let counter = AttemptCounter(failures: .max)
+        await #expect(throws: ReasoningKitError.self) {
+            _ = try await AppleFMBackend.withTransientRetries(
+                policy: policy, telemetry: log
+            ) {
+                if await counter.next() { throw Self.guardrailError }
+                return Self.succeed()
+            }
+        }
+        #expect(await counter.attempts == 1, "suspended means one attempt, no retries")
+    }
+
+    /// The suspension is a latch, not a verdict: a device that recovers gets
+    /// its retries back.
+    @Test(.tags(.unit))
+    func aSuccessReleasesTheSuspension() async throws {
+        let log = FailureLog()
+        for _ in 0..<FailureLog.retrySuspensionThreshold {
+            let counter = AttemptCounter(failures: .max)
+            await #expect(throws: ReasoningKitError.self) {
+                _ = try await AppleFMBackend.withTransientRetries(
+                    policy: Self.instantPolicy, telemetry: log
+                ) {
+                    if await counter.next() { throw Self.guardrailError }
+                    return Self.succeed()
+                }
+            }
+        }
+        #expect(await log.retriesSuspended())
+
+        _ = try await AppleFMBackend.withTransientRetries(
+            policy: Self.instantPolicy, telemetry: log
+        ) { Self.succeed() }
+
+        #expect(await log.retriesSuspended() == false, "the device came back")
+    }
+
+    /// A recovery is itself proof the fault is intermittent, so it must reset
+    /// the counter too — otherwise a run that keeps recovering would eventually
+    /// latch the breaker and stop protecting itself.
+    @Test(.tags(.unit))
+    func aRecoveryAlsoResetsTheSuspensionCounter() async throws {
+        let log = FailureLog()
+        for _ in 0..<(FailureLog.retrySuspensionThreshold - 1) {
+            let counter = AttemptCounter(failures: .max)
+            await #expect(throws: ReasoningKitError.self) {
+                _ = try await AppleFMBackend.withTransientRetries(
+                    policy: Self.instantPolicy, telemetry: log
+                ) {
+                    if await counter.next() { throw Self.guardrailError }
+                    return Self.succeed()
+                }
+            }
+        }
+        // One call that fails then recovers.
+        let counter = AttemptCounter(failures: 1)
+        _ = try await AppleFMBackend.withTransientRetries(
+            policy: Self.instantPolicy, telemetry: log
+        ) {
+            if await counter.next() { throw Self.guardrailError }
+            return Self.succeed()
+        }
+        #expect(await log.retriesSuspended() == false)
+    }
+
     /// A deterministic failure must not be retried: retrying a refusal only
     /// burns battery and inflates the call count on an unattended batch.
     @Test(.tags(.unit))

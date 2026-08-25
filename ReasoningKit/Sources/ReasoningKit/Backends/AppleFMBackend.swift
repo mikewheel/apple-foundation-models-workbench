@@ -22,11 +22,27 @@ public struct AppleFMBackend: TextGenerator {
         /// Ceiling on any single wait, hint-driven or not. A batch must not
         /// park for an hour on one bad `resetDate`.
         public var maxDelay: TimeInterval
+        /// First backoff for a transient *fault* — a safety check that failed
+        /// to run, a timeout — as opposed to a throttle.
+        ///
+        /// Much shorter than `baseDelay`, and deliberately so. A rate limit is
+        /// the system telling us to slow down, so the wait has to be long
+        /// enough to mean something. An internal fault carries no such
+        /// message: waiting eight seconds does not make the classifier more
+        /// likely to load. Backing both off on the same schedule would add
+        /// hours to a 500-problem run for no benefit.
+        public var faultBaseDelay: TimeInterval
 
-        public init(maxRetries: Int = 3, baseDelay: TimeInterval = 2, maxDelay: TimeInterval = 60) {
+        public init(
+            maxRetries: Int = 3,
+            baseDelay: TimeInterval = 2,
+            maxDelay: TimeInterval = 60,
+            faultBaseDelay: TimeInterval = 0.5
+        ) {
             self.maxRetries = maxRetries
             self.baseDelay = baseDelay
             self.maxDelay = maxDelay
+            self.faultBaseDelay = faultBaseDelay
         }
     }
 
@@ -120,6 +136,8 @@ public struct AppleFMBackend: TextGenerator {
                 if let lastTransient {
                     await telemetry?.record(RunFailure.capture(
                         lastTransient, attempts: attempt, recovered: true))
+                } else {
+                    await telemetry?.noteSuccess()
                 }
                 return result
             } catch {
@@ -127,24 +145,21 @@ public struct AppleFMBackend: TextGenerator {
                 // safety check that failed to run and a framework timeout are
                 // as re-runnable as a rate limit, and on a long unattended
                 // batch they are what actually spoils the numbers.
+                // A fault that has defeated every retry for several calls
+                // running is not intermittent; it is the state of the device.
+                // Retrying the rest of the batch only delays finding out.
+                let suspended = await telemetry?.retriesSuspended() ?? false
                 let transient = (error as? ReasoningKitError)?.isTransient ?? false
-                guard transient, attempt <= policy.maxRetries else {
+                guard transient, !suspended, attempt <= policy.maxRetries else {
                     await telemetry?.record(RunFailure.capture(
                         error, attempts: attempt, recovered: false))
                     throw error
                 }
                 lastTransient = error
-
-                let resetDate: Date?
-                if case .rateLimited(let date) = error as? ReasoningKitError {
-                    resetDate = date
-                } else {
-                    resetDate = nil
-                }
                 // Task.sleep throws on cancellation, so a stopped run does not
                 // sit out the remaining backoff before noticing.
                 try await Task.sleep(for: retryDelay(
-                    retry: attempt, resetDate: resetDate, policy: policy, now: now()))
+                    retry: attempt, for: error, policy: policy, now: now()))
                 attempt += 1
             }
         }
@@ -197,6 +212,19 @@ public struct AppleFMBackend: TextGenerator {
         } else {
             seconds = policy.baseDelay * pow(2, Double(max(0, retry - 1)))
         }
+        return .seconds(min(max(0, seconds), policy.maxDelay))
+    }
+
+    /// The wait for a specific error. Throttling keeps the long schedule
+    /// above; a transient fault gets the short one, because the two are asking
+    /// for different things (see `RetryPolicy.faultBaseDelay`).
+    static func retryDelay(
+        retry: Int, for error: Error, policy: RetryPolicy, now: Date = Date()
+    ) -> Duration {
+        if case .rateLimited(let resetDate) = error as? ReasoningKitError {
+            return retryDelay(retry: retry, resetDate: resetDate, policy: policy, now: now)
+        }
+        let seconds = policy.faultBaseDelay * pow(2, Double(max(0, retry - 1)))
         return .seconds(min(max(0, seconds), policy.maxDelay))
     }
 
