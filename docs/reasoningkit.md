@@ -17,12 +17,12 @@ more, two failing tests will say so.
 
 | Directory | Contents |
 |---|---|
-| `Backends/` | The `TextGenerator` protocol, the capability table, and `AppleFMBackend` — including retry-with-backoff for rate limits and the mapping of Apple's errors (refusals, rate limits, context overflow) onto the harness's categories |
+| `Backends/` | The `TextGenerator` protocol, the capability table, and `AppleFMBackend` — including retry-with-backoff for every transient failure and the mapping of Apple's errors (refusals, rate limits, context overflow, timeouts, and a [safety classifier that failed to run](failures.md)) onto the harness's categories |
 | `Verifier/` | The grading pipeline: answer extraction, normalization, and `MathExpr`, an exact-arithmetic equivalence checker that stands in for the book's SymPy |
 | `Scaling/` | The book's prompt templates (transcribed verbatim and pinned by snapshot tests) and self-consistency voting |
 | `Scoring/` | The book's heuristic scorer and the self-refinement loop |
 | `Eval/` | Datasets, the eval harness, reports, append-only baselines, and the comparison engine that drives ReasoningLab |
-| `Metrics/` | A JSONL run log |
+| `Metrics/` | A JSONL run log, and the [failure telemetry](failures.md) — the per-failure record, the log that collects it during a run, and the aggregate breakdown |
 | `Resources/` | The bundled MATH-500 test set (500 problems) and the dev25 subset (25) |
 
 Persistence is all under `Application Support/ReasoningKit/` — reports,

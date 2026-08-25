@@ -57,7 +57,9 @@ The repo's first act: a self-contained chat app for the same model, with MCP
   the book's heuristic scorer, and self-refinement.
 - **The harness measures honestly**: refusals and errors are their own
   categories but still count against accuracy; speed is characters per
-  second because the API hides token counts; results are append-only.
+  second because the API hides token counts; results are append-only. Every
+  failure is recorded with its cause and counted, so a spoiled batch can be
+  [diagnosed rather than merely noticed](failures.md).
 - **First measurement** (author's Mac, greedy decoding, the book's prompt,
   dev25 — the fixed 25-problem subset of MATH-500): **68% out of the box**
   (17/25), roughly 12 seconds and 890 characters per response, no refusals.
@@ -108,6 +110,7 @@ pocketllm
 
 divergences
 Foreground runs & checkpointing <background>
+When a run fails <failures>
 ```
 
 ```{toctree}

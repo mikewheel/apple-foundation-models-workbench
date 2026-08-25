@@ -52,10 +52,13 @@ winner: 14/3", "refinement round 1: revision rejected"). KaTeX is bundled
 with the app, fonts and all, so the math renders offline.
 
 Verdicts are honest: **correct**, **incorrect**, **refused** (the model
-declined — safety filters sometimes trigger on innocuous math), and
-**error** (the problem never got a usable answer — rate limiting and
-context-window overflow land here, each labeled with what happened and what
-to change).
+declined to answer), and **error** (the problem never got a usable answer).
+Both failing verdicts carry the full record of what went wrong — category,
+error domain and code, the framework's own metadata, how many attempts it
+took — and a finished run summarises them: what failed, how often, and which
+underlying error is most common. [When a run fails](failures.md) covers the
+categories and the one that reads most alarmingly and matters least: a safety
+classifier that failed to *run* is not the model objecting to your maths.
 
 ## Interruptions are cheap by design
 
