@@ -132,6 +132,14 @@ final class AppModel {
     private var runDataset = ""
     private var runConfig = TechniqueConfig()
     private var runBatteryStart: Double?
+    /// Shared by the backend and the engine for this run, so failures the
+    /// backend retried away are still attributed to the problem that met them.
+    private var runTelemetry: FailureLog?
+    /// Recovered failures inherited from earlier legs of a resumed run, plus
+    /// this leg's, mirrored on the main actor so `buildRun` stays synchronous.
+    private var priorRecoveredFailures: [RunFailure] = []
+    private var legRecoveredFailures: [RunFailure] = []
+    private var droppedRecoveredFailures = 0
     /// Totals inherited from earlier legs of a resumed run, so the merged
     /// record reports the whole experiment rather than just this sitting.
     private var priorWallTime: TimeInterval = 0
@@ -231,7 +239,9 @@ final class AppModel {
             config: config,
             startedAt: .now,
             priorWallTime: 0,
-            batteryStart: nil)
+            batteryStart: nil,
+            priorRecovered: [],
+            priorDroppedRecovered: 0)
     }
 
     /// Whether a saved run can be picked up where it left off.
@@ -275,7 +285,9 @@ final class AppModel {
             config: run.config,
             startedAt: run.startedAt,
             priorWallTime: run.metrics.wallTime,
-            batteryStart: run.metrics.batteryStart)
+            batteryStart: run.metrics.batteryStart,
+            priorRecovered: run.recoveredFailures,
+            priorDroppedRecovered: run.droppedRecoveredFailures)
     }
 
     /// The one path that starts an engine, shared by fresh and resumed runs.
@@ -288,10 +300,17 @@ final class AppModel {
         config runConfiguration: TechniqueConfig,
         startedAt: Date,
         priorWallTime: TimeInterval,
-        batteryStart: Double?
+        batteryStart: Double?,
+        priorRecovered: [RunFailure],
+        priorDroppedRecovered: Int
     ) {
         let probe = DeviceMetricsProbe()
-        var generator: any TextGenerator = AppleFMBackend()
+        // One log per run, shared by the backend and the engine: the backend
+        // records what it retried, the engine says which problem and arm was
+        // in flight when it happened.
+        let telemetry = FailureLog()
+        runTelemetry = telemetry
+        var generator: any TextGenerator = AppleFMBackend(telemetry: telemetry)
         #if DEBUG
         if useDemoGenerator {
             generator = DemoGenerator(
@@ -300,7 +319,7 @@ final class AppModel {
                     uniquingKeysWith: { first, _ in first }))
         }
         #endif
-        let engine = ComparisonEngine(generator: generator, probe: probe)
+        let engine = ComparisonEngine(generator: generator, probe: probe, telemetry: telemetry)
         let stopper = RunStopper()
         self.stopper = stopper
 
@@ -329,6 +348,9 @@ final class AppModel {
         runDataset = datasetName
         runConfig = runConfiguration
         runBatteryStart = batteryStart
+        priorRecoveredFailures = priorRecovered
+        legRecoveredFailures = []
+        droppedRecoveredFailures = priorDroppedRecovered
         if batteryStart == nil {
             Task { [weak self] in self?.runBatteryStart = await probe.batteryLevel() }
         }
@@ -366,6 +388,12 @@ final class AppModel {
                         self.runState = .running(progress)
                         self.runPeakThermal = Self.worseThermal(
                             self.runPeakThermal, SystemMetricsProbe.thermalStateNow())
+                        // Mirror the log onto the main actor so `buildRun`
+                        // — called from synchronous checkpoint paths — can
+                        // include failures the backend retried away.
+                        self.legRecoveredFailures = await telemetry.recovered()
+                        self.droppedRecoveredFailures =
+                            priorDroppedRecovered + (await telemetry.droppedRecoveredCount())
                         self.checkpointIfNeeded()
                     case .finished(let legRun):
                         // Build the record from our own accumulated state so a
@@ -488,7 +516,9 @@ final class AppModel {
                 modelCalls: calls,
                 batteryStart: runBatteryStart,
                 batteryEnd: batteryNow >= 0 ? Double(batteryNow) : nil,
-                peakThermalState: runPeakThermal))
+                peakThermalState: runPeakThermal),
+            recoveredFailures: priorRecoveredFailures + legRecoveredFailures,
+            droppedRecoveredFailures: droppedRecoveredFailures)
     }
 
     /// Drops run-scoped state at every terminal path, so a later stray call
@@ -502,6 +532,10 @@ final class AppModel {
         checkpointedRowCount = 0
         priorWallTime = 0
         stopper = nil
+        runTelemetry = nil
+        priorRecoveredFailures = []
+        legRecoveredFailures = []
+        droppedRecoveredFailures = 0
     }
 
     /// Clears a terminal state (e.g. the failure alert) back to idle.

@@ -15,6 +15,7 @@ struct RunDetailView: View {
         case enhancedWins = "Enhanced wins"
         case baselineWins = "Baseline wins"
         case bothWrong = "Both wrong"
+        case failed = "Failed"
 
         var id: String { rawValue }
 
@@ -27,6 +28,7 @@ struct RunDetailView: View {
             case .enhancedWins: return enh && !base
             case .baselineWins: return base && !enh
             case .bothWrong: return !base && !enh
+            case .failed: return row.baseline.failure != nil || row.enhanced.failure != nil
             }
         }
     }
@@ -35,12 +37,32 @@ struct RunDetailView: View {
         run.rows.filter(filter.keeps)
     }
 
-    /// A run where the model was unreachable reads as 0% — say so instead of
-    /// letting it look like a real result.
+    private var breakdown: FailureBreakdown { FailureBreakdown.of(run) }
+
+    /// A run where most calls never reached the model reads as 0% — say so
+    /// instead of letting it look like a real result.
     private var errorHeavy: Bool {
         guard !run.rows.isEmpty else { return false }
         let errors = run.rows.filter { $0.baseline.verdict == .error || $0.enhanced.verdict == .error }
         return Double(errors.count) / Double(run.rows.count) > 0.5
+    }
+
+    /// What actually spoiled the run, when the rows agree on a cause. The
+    /// simulator used to be blamed unconditionally; now that failures carry
+    /// their category, a run spoiled on a real device by throttling or by a
+    /// broken safety check says so instead of being told to try a device it
+    /// is already running on.
+    private var errorHeavyExplanation: String {
+        let generic = "Most problems failed to reach the model, so these scores mean nothing."
+        guard let dominant = breakdown.byCategory(includeRecovered: false).first else {
+            return generic + " In the iOS Simulator that's expected — it reports the model as available but can't run it."
+        }
+        switch dominant.category {
+        case .backendUnavailable, .unknown:
+            return generic + " In the iOS Simulator that's expected — it reports the model as available but can't run it. On a device, check that Apple Intelligence is enabled."
+        default:
+            return generic + " Most of them failed the same way: \(dominant.category.title.lowercased()) (\(dominant.count) rows). \(dominant.category.summary)"
+        }
     }
 
     /// Position in the full run, so numbering survives filtering.
@@ -84,7 +106,7 @@ struct RunDetailView: View {
                         }
                     }
                     if errorHeavy {
-                        Label("Most problems failed to reach the model, so these scores mean nothing. That's expected in the iOS Simulator, which reports the model as available but can't actually run it — try again on a real device.", systemImage: "exclamationmark.triangle.fill")
+                        Label(errorHeavyExplanation, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
@@ -104,6 +126,12 @@ struct RunDetailView: View {
                 LabeledContent("Peak thermal state", value: run.metrics.peakThermalState)
             }
             .font(.subheadline)
+
+            Section("Failures") {
+                FailureBreakdownView(
+                    breakdown: breakdown,
+                    droppedRecovered: run.droppedRecoveredFailures)
+            }
 
             Section {
                 Picker("Show", selection: $filter) {

@@ -24,11 +24,52 @@ struct ProblemDetailView: View {
     let status: ProblemStatus
     let configSummary: String
 
+    @State private var showingFailureDetail = false
+
+    /// The arms that failed, in display order. Drives both the toolbar button
+    /// and the sheet.
+    private var failures: [(arm: String, failure: RunFailure)] {
+        guard let row else { return [] }
+        var out: [(String, RunFailure)] = []
+        if let f = row.baseline.failure { out.append(("Out of the box", f)) }
+        if let f = row.enhanced.failure { out.append(("Enhanced", f)) }
+        return out
+    }
+
     var body: some View {
         MathWebView(sections: sections)
             .ignoresSafeArea(edges: .bottom)
             .navigationTitle("Level \(problem.level) · \(problem.subject)")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !failures.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showingFailureDetail = true
+                        } label: {
+                            Label("Failure details", systemImage: "exclamationmark.triangle")
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showingFailureDetail) {
+                NavigationStack {
+                    List {
+                        ForEach(Array(failures.enumerated()), id: \.offset) { _, entry in
+                            Section(entry.arm) {
+                                FailureDetailView(failure: entry.failure)
+                            }
+                        }
+                    }
+                    .navigationTitle("Why it failed")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingFailureDetail = false }
+                        }
+                    }
+                }
+            }
     }
 
     private var sections: [MathSection] {
@@ -58,7 +99,7 @@ struct ProblemDetailView: View {
             extractedAnswer: row.baseline.extractedAnswer,
             footnotes: [
                 String(format: "%.1fs · %d characters", row.baseline.latency, row.baseline.responseLength),
-            ]))
+            ] + Self.failureFootnotes(row.baseline.failure)))
 
         sections.append(MathSection(
             title: "Enhanced · \(configSummary)",
@@ -69,9 +110,18 @@ struct ProblemDetailView: View {
             extractedAnswer: row.enhanced.extractedAnswer,
             footnotes: [
                 String(format: "%.1fs · %d characters", row.enhanced.latency, row.enhanced.responseLength),
-            ] + row.enhancedTrace))
+            ] + row.enhancedTrace + Self.failureFootnotes(row.enhanced.failure)))
 
         return sections
+    }
+
+    /// The one-line version of a failure, for the trace. The full record is
+    /// behind the toolbar button; this is what you see without asking.
+    private static func failureFootnotes(_ failure: RunFailure?) -> [String] {
+        guard let failure else { return [] }
+        var lines = ["failure: \(failure.category.title) — \(failure.causeSignature)"]
+        if failure.attempts > 1 { lines.append("retried \(failure.attempts) times before giving up") }
+        return lines
     }
 
     private func display(_ answer: String) -> String {
